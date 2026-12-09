@@ -31,6 +31,7 @@
 const { C, _, count, findAllPaged } = require('../lib/db');
 const bj = require('../lib/bjTime');
 const kv = require('./kv');
+const S = require('./songStatus');
 
 const KV_USER_LIMIT = 'song_weekly_user_limit';
 const KV_DUP_BLOCK = 'song_dup_block';
@@ -123,19 +124,30 @@ async function checkSongDuplicate(songName, now = Date.now()) {
   const { dupBlock } = await getRules();
   if (!dupBlock) return { ok: true, songName: name };
   const r = thisWeek(now);
+  /**
+   * 占用口径（2026-12-10 与 src 同步修正）：**不再枚举镜像 status 码**。
+   *
+   * 原来写死 `status ∈ [0,1,3,4]`（v2 的五个码），协议版新增 5=已播放 /
+   * 6=已通过·待排期 / 7=已取消 之后白名单没跟上 ⇒ status=6 的歌不算占用，
+   * 同一首可以在排期前被重复点一遍。
+   *
+   * 判据改成两个正交维度：申请还活着（review ∈ 待审/已通过）+ 排期没被系统驳回。
+   * ⚠️ `scheduleStatus ≠ AUTO_REJECTED` 这半条**放在 JS 里过滤**而不是写进查询条件：
+   *    云数据库的 `neq` 对「字段根本不存在」的老文档不匹配，会在升级期漏判；
+   *    `Number(undefined) !== 3` 为 true，缺字段按「老数据，算占用」处理才是对的。
+   */
   const rows = await findAllPaged(
     C.SUBMIT,
     {
       type: 1,
-      // v2：待审(0) / 已排期(1) / 候补中(3) / 已补位待审(4) 都算占用；已驳回(2) 不算
-      //（候补也算占用，否则同一首歌可以堆满整个候补队列）
-      status: _.in([0, 1, 3, 4]),
+      reviewStatus: _.in([S.REVIEW.PENDING, S.REVIEW.APPROVED]),
       createTime: _.gte(r.start).and(_.lt(r.end)),
     },
     { max: DUP_SCAN_MAX }
   );
+  const live = rows.filter((row) => Number(row.scheduleStatus) !== S.SCHEDULE.AUTO_REJECTED);
   const norm = normalizeSongName(name);
-  const hit = norm && rows.some((row) => normalizeSongName(row.songName) === norm);
+  const hit = norm && live.some((row) => normalizeSongName(row.songName) === norm);
   return { ok: !hit, songName: name };
 }
 

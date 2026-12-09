@@ -34,15 +34,36 @@ function invalidate() {
   cache.expiresAt = 0;
 }
 
+let refreshing = null;
+
+/**
+ * 缓存过期后**异步**刷新一次（不阻塞当前请求、不因并发堆积）
+ * ⚠️ 为什么不是「过期就当开」：`isEnabled` 是同步函数，过期时拿不到新值，
+ *    旧实现直接 `return true` ⇒ 全站只有启动预热那一次 + `/user/switch/list`
+ *    会刷新缓存，空闲 30 秒后所有模块开关都按「开」放行，管理员关点歌/留言
+ *    等于没关（2026-12-10 探针实测：关掉 31 秒后仍返回 true）。
+ *    现在改成：过期后继续用**最后一份已知值**判定（fail to last-known），
+ *    只在后台补一次刷新；从来没加载成功过才退回「开」（功能不因读库失败被锁死）。
+ */
+function scheduleRefresh() {
+  if (refreshing) return refreshing;
+  refreshing = loadAll()
+    .catch(() => null)
+    .then((d) => { refreshing = null; return d; });
+  return refreshing;
+}
+
 /**
  * 判断某个模块是否启用
  * 任何非 'off' 都视为 on（兼容旧值/未知值）
  */
 function isEnabled(key) {
-  if (!cache.data || cache.expiresAt < Date.now()) {
-    // 同步读不到缓存，业务代码应当先调 ensureLoaded 预热
+  if (!cache.data) {
+    // 一次都没加载成功（启动预热失败 / 表还没建）：保持既有 fail-open，业务先能用
+    scheduleRefresh();
     return true;
   }
+  if (cache.expiresAt < Date.now()) scheduleRefresh();   // 用旧值判定，同时补刷新
   const row = cache.data.find((r) => r.key === key);
   return !row || row.value !== 'off';
 }

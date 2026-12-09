@@ -69,6 +69,12 @@ const SYSTEM_REASON = {
   slotFull: '下周排期已满额，未能补位',
   /** 协议原文：SCHEDULE_LOCKED_NO_AVAILABLE_SLOT */
   lockedNoSlot: '排期已锁定，没有可用位置',
+  /** 首选时段在审核期间被管理员取消/删除（2026-12-10 补） */
+  slotRemoved: '你选的播出时段已被取消，且没有可调剂的其他时段',
+  /** 审核截止时还没审到的投稿（2026-12-10 补，锁定周时统一驳回，避免死单） */
+  reviewDeadline: '审核截止前未完成审核，本次申请自动驳回',
+  /** 整周排期被管理员取消（2026-12-10 补，连带关闭该周所有申请） */
+  weekCancelled: '本周排期已取消，本次申请不再安排播出',
   rescheduleOk: 'ORIGINAL_SLOT_CAPACITY_RELEASED',
   initial: 'INITIAL_ALLOCATION',
 };
@@ -271,6 +277,9 @@ const REASON_TEXT = {
   USER_CANCEL: '自己取消',
   USER_LEAVE_QUEUE: '放弃候补',
   SCHEDULE_LOCKED_NO_AVAILABLE_SLOT: '系统驳回（排期已锁定，没有空位）',
+  SLOT_REMOVED: '首选时段已取消，转入候补',
+  REVIEW_DEADLINE_PASSED: '系统驳回（审核截止前未完成审核）',
+  WEEK_CANCELLED: '系统驳回（本周排期已取消）',
   WEEK_UNLOCKED_RESTORE_WAITING: '恢复候补',
 };
 

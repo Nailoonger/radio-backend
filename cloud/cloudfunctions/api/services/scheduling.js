@@ -460,6 +460,44 @@ async function approveInto(row, { now = Date.now(), operatorId = null, opId = nu
 
   if (!r.logs.length) return { conflict: true, row, slot: null };
   await logAssignment(row.id, null, want, ASSIGN.INITIAL, ASSIGN_REASON.INITIAL, operatorId);
+
+  /**
+   * 🔒 并发兜底（2026-12-10，与 src 的周级锁对应）
+   *
+   * 云数据库没有跨文档事务，`approveInto` 的「读 counters → 判 room → 写」三段不是原子的：
+   * 两个管理员同时点同一格的最后两个空位，两边都会读到 room>0，各写一条 ⇒ 超卖。
+   * 这里做**写后复核**：按 id 升序只认前 capacity 条，自己是后到的就退回待审并抛 40906。
+   * 两个并发各自复核会得到同一裁定（谁 id 小谁留），所以最终不会超卖。
+   * 代价：每次审核多一次「该格已排期条数」的查询；审核本就低频，可以接受。
+   * ⚠️ 这是补偿式收敛，不是强原子；若将来要严格，得把读-写塞进 db.runTransaction。
+   */
+  if (capacity > 0) {
+    const seated = await findAllPaged(C.SUBMIT, {
+      type: 1,
+      reviewStatus: S.REVIEW.APPROVED,
+      scheduleStatus: S.SCHEDULE.APPROVED,
+      scheduledSlot: want,
+    }, { orderBy: [['id', 'asc']], max: capacity + 10 });
+    if (seated.length > capacity) {
+      const keep = new Set(seated.slice(0, capacity).map((x) => Number(x.id)));
+      if (!keep.has(Number(row.id))) {
+        await S.applyChange(row, {
+          reviewStatus: S.REVIEW.PENDING,
+          scheduleStatus: S.SCHEDULE.UNASSIGNED,
+          scheduledSlot: null,
+          assignedAt: null,
+          reviewTime: null,
+          rejectReason: null,
+          autoRejected: 0,
+        }, { operatorName: 'SYSTEM', reason: 'CONCURRENT_SLOT_TAKEN' });
+        throw Object.assign(
+          new Error(`该时段刚被另一位管理员占满（${capacity} 首），这条已退回待审，请刷新后重审`),
+          { code: 40906, slot: want, used: seated.length, capacity, allFull: false }
+        );
+      }
+    }
+  }
+
   return { conflict: false, row: r.row, slot: want };
 }
 
@@ -719,7 +757,17 @@ async function initialAllocate(weekStartMs, { now = Date.now(), operatorId = nul
   }
 
   if (!dryRun) {
-    if (week.status !== WEEK_STATUS.LOCKED && week.status !== WEEK_STATUS.CANCELLED) {
+    /**
+     * 周状态推进（2026-12-10 与 src 同步）：**点播截止之后**才允许进 SCHEDULING。
+     * 原来是无条件推 —— 一条审核通过的点歌就能把 DRAFT/APPLICATION 的周改成「排期中」，
+     * 而 SCHEDULING 属于 ANCHOR_FROZEN_STATUS ⇒ 锚点从此不再跟随配置，
+     * 管理员之后改点播窗口/审核截止，这一周的锁定时刻还是旧的。
+     * `reconcile()` 里那处推进本来就是带截止判断的，两条路径口径必须一致。
+     */
+    const appEndMs = week.applicationEndAt ? +new Date(week.applicationEndAt) : 0;
+    const reachedAppEnd = appEndMs > 0 && now >= appEndMs;
+    if (reachedAppEnd && week.status !== WEEK_STATUS.LOCKED
+      && week.status !== WEEK_STATUS.CANCELLED && week.status !== WEEK_STATUS.SCHEDULING) {
       await applyWeekPatch(week, { status: WEEK_STATUS.SCHEDULING });
     }
     console.log(`[songSchedule] 第一轮排期 周${week.weekStartDate}：落座 ${res.assigned}、候补 ${res.waiting}`);

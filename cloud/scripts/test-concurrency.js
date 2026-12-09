@@ -203,6 +203,40 @@ function seed() {
     eq('最终审核维度是「通过」', (H.dump().submit || [])[0].reviewStatus, 1);
   }
 
+  /* ══════════ 7. 点歌审核：两条同格待审同时「通过」（容量 1）══════════ */
+  section('7. 点歌审核：两条不同投稿抢同一格（capacity=1，两端同时通过）');
+
+  {
+    const bj = require(path.join(API_DIR, 'lib', 'bjTime'));
+    const dateStr = bj.ymd(bj.shifted(bj.nextWeekRange(Date.now()).start.getTime()));
+    const slot = `${dateStr} 早间 07:20`;      // 默认时段列表的第一格
+    const t = new Date('2026-10-01T00:00:00+08:00');
+    H.reset({
+      admin: [
+        { _id: 'ad1', id: 1, username: 'teacher', password: HASH, nickname: '老师', role: 0, status: 1, createTime: t, updateTime: t },
+        { _id: 'ad2', id: 2, username: 'mgr', password: HASH, nickname: '社干', role: 1, status: 1, createTime: t, updateTime: t },
+      ],
+      submit: [
+        { _id: 's71', id: 11, type: 1, songName: 'A', singer: 'a', wantBroadcastTime: slot, allowReschedule: 1, reviewStatus: 0, scheduleStatus: 0, playStatus: 0, status: 0, createTime: t },
+        { _id: 's72', id: 12, type: 1, songName: 'B', singer: 'b', wantBroadcastTime: slot, allowReschedule: 1, reviewStatus: 0, scheduleStatus: 0, playStatus: 0, status: 0, createTime: t },
+      ],
+      system_setting: [{ _id: 'setting:song_slot_capacity', key: 'song_slot_capacity', value: '1' }],
+      system_switch: [{ _id: 'switch:submit', key: 'submit', value: 'on' }],
+    });
+
+    const [a, b] = await Promise.all([
+      call('PUT', '/admin/submit/11/approve', {}, PC_TOKEN),
+      call('PUT', '/admin/submit/12/approve', {}, PHONE_TOKEN),
+    ]);
+
+    const seated = (H.dump().submit || []).filter((x) => Number(x.scheduleStatus) === 1 && x.scheduledSlot === slot);
+    ok('capacity=1 时该格最多只落座 1 条', seated.length <= 1,
+      `seated=${seated.length} a=${a.code} b=${b.code} ids=${seated.map((x) => x.id).join(',')}`);
+    const pendingLeft = (H.dump().submit || []).filter((x) => Number(x.reviewStatus) === 0).length;
+    ok('被挤掉的那条退回待审（不是既占位又待审）', seated.length + pendingLeft === 2,
+      `seated=${seated.length} pending=${pendingLeft}`);
+  }
+
   /* ══════════ 输出 ══════════ */
   console.log(lines.join('\n'));
   console.log(`\n${failed ? '✗ 失败 ' + failed + ' 项' : '✓ 全部通过'}（共 ${lines.filter((l) => /^(OK|FAIL) /.test(l)).length} 项断言）`);

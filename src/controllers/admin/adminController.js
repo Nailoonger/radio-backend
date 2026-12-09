@@ -86,7 +86,24 @@ exports.update = async (req, res, next) => {
     const admin = await Admin.findByPk(req.params.id);
     if (!admin) throw new ApiError(Codes.NOT_FOUND, '账号不存在');
     if (req.body.nickname !== undefined) admin.nickname = req.body.nickname;
-    if (req.body.status !== undefined) admin.status = req.body.status ? 1 : 0;
+    /**
+     * 状态：**必须显式解析，不能用 truthy 判断**。
+     *
+     * ⚠️ 2026-12-10：原来这行是 `req.body.status ? 1 : 0` —— JSON 里传字符串 `"0"` 是
+     *    truthy，于是「停用」被写成「启用」（与上面 role 特意做 `Number()` 的处理自相矛盾）。
+     *    这里对齐 role 的口径：先挡空值，再按 数字 0 / false / "false" / "off" 判停用，
+     *    其余一律启用 —— 前端无论传 0/1、true/false 还是字符串都不会反转语义。
+     */
+    if (req.body.status !== undefined) {
+      const rawStatus = req.body.status;
+      if (rawStatus === '' || rawStatus === null) {
+        throw new ApiError(Codes.PARAM_ERROR, '状态值不能为空');
+      }
+      const n = Number(rawStatus);
+      const off = rawStatus === false || rawStatus === 'false' || rawStatus === 'off'
+        || (Number.isFinite(n) && n === 0);
+      admin.status = off ? 0 : 1;
+    }
 
     /**
      * 角色：**三档写满**（0 超管 / 1 社干 / 2 站员），且必须先 `Number()`。

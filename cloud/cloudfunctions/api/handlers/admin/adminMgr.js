@@ -99,7 +99,21 @@ async function update(ctx) {
   const body = ctx.body || {};
   const patch = { updateTime: new Date() };
   if (body.nickname !== undefined) patch.nickname = body.nickname;
-  if (body.status !== undefined) patch.status = body.status ? 1 : 0;
+  /**
+   * 状态：**显式解析，不用 truthy 判断**（2026-12-10 与 src 同步）。
+   * 原来 `body.status ? 1 : 0` 会把字符串 `"0"` 当成 truthy ⇒ 点「停用」实际写成「启用」。
+   * 与下面 role 的 `Number()` 口径对齐：先挡空值，再按 0 / false / "false" / "off" 判停用。
+   */
+  if (body.status !== undefined) {
+    const rawStatus = body.status;
+    if (rawStatus === '' || rawStatus === null) {
+      throw new ApiError(Codes.PARAM_ERROR, '状态值不能为空');
+    }
+    const n = Number(rawStatus);
+    const off = rawStatus === false || rawStatus === 'false' || rawStatus === 'off'
+      || (Number.isFinite(n) && n === 0);
+    patch.status = off ? 0 : 1;
+  }
   /**
    * 角色：三档写满，非法值**报错**而不是静默忽略（2026-11-02）
    * ⚠️ `Number('')` 等于 0 —— 空字符串会被算成「超级管理员」，这是最危险的一种静默漂移，

@@ -24,6 +24,7 @@ const { Op } = require('sequelize');
 const { Submit } = require('../models');
 const bj = require('../utils/bjTime');
 const kv = require('./kvService');
+const S = require('./songStatusService');
 
 const KV_USER_LIMIT = 'song_weekly_user_limit';
 const KV_DUP_BLOCK = 'song_dup_block';
@@ -116,12 +117,22 @@ async function checkSongDuplicate(songName, now = Date.now()) {
   const { dupBlock } = await getRules();
   if (!dupBlock) return { ok: true, songName: name };
   const r = thisWeek(now);
+  /**
+   * 占用口径（2026-12-10 修正）：**不要再枚举镜像 status 码**。
+   *
+   * 原来写死 `status ∈ [0,1,3,4]`（v2 的五个码），协议版新增 5=已播放 /
+   * 6=已通过·待排期 / 7=已取消 之后，白名单没跟上 ⇒ 「审核通过但还没跑排期」
+   * 的歌（status=6）不算占用，同一首歌可以在排期前被重复点一遍。
+   *
+   * 现在的判据是两个正交维度，与 songStatusService 的唯一映射同源：
+   *   申请还活着（review ∈ 待审 / 已通过）+ 排期没被系统驳回
+   *   ⇒ 已驳回(2) / 已取消(3) / 系统驳回(AUTO_REJECTED) 不占，其余（含已播放）都占。
+   */
   const rows = await Submit.findAll({
     where: {
       type: 1,
-      // v2：待审(0) / 已排期(1) / 候补中(3) / 已补位待审(4) 都算占用；已驳回(2) 不算
-      //（候补也算占用，否则同一首歌可以堆满整个候补队列）
-      status: { [Op.in]: [0, 1, 3, 4] },
+      reviewStatus: { [Op.in]: [S.REVIEW.PENDING, S.REVIEW.APPROVED] },
+      scheduleStatus: { [Op.ne]: S.SCHEDULE.AUTO_REJECTED },
       createTime: { [Op.gte]: r.start, [Op.lt]: r.end },
     },
     attributes: ['songName'],

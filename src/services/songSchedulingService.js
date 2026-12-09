@@ -113,6 +113,62 @@ function weekStartOfRow(row) {
     || bj.nextWeekRange(row.queueAt ? +new Date(row.queueAt) : (row.createTime ? +new Date(row.createTime) : Date.now())).start;
 }
 
+/* ------------------------------------------------------------------ *
+ * 周级串行锁（2026-12-10）
+ *
+ * ⚠️ 为什么必须有：容量判定（countSeatedBySlot → left）与落座写库是两段，
+ *    中间没有任何互斥。原实现只有 `applyChange` 的行级乐观锁，它保证
+ *    「同一行不会被改两次」，但**不保证同一格不会被两行抢**：
+ *    capacity=1 时两个并发 initialAllocate 都读到 seated=0，各挑一条不同的行，
+ *    两条都 UNASSIGNED、都能 UPDATE 成功 ⇒ 落座 2 条（探针实测）。
+ *
+ * 锁的粒度是「播出周」而不是全局：
+ *   · 同一周内的排期/调剂/锁定必须串行（它们抢的是同一批格子）；
+ *   · 不同周互不影响，不该互相排队。
+ * 实现是进程内 promise 队列 —— 与当前单容器部署一致；
+ * 若将来上多实例，这一层要换成数据库锁（weekly_schedule 行 FOR UPDATE），
+ * 只换本函数即可，调用点不用动。
+ * ------------------------------------------------------------------ */
+const weekChains = new Map();
+
+function withWeekLock(weekStartMs, fn) {
+  const key = Number(weekStartMs);
+  const prev = weekChains.get(key) || Promise.resolve();
+  const run = prev.then(() => fn());
+  const tail = run.then(() => {}, () => {});
+  weekChains.set(key, tail);
+  tail.then(() => {
+    if (weekChains.get(key) === tail) weekChains.delete(key);   // 队列空了就回收，别吃内存
+  });
+  return run;
+}
+
+/**
+ * 某周全部候补（WAITING）。**按归属周在 JS 里过滤，而不是 `wantBroadcastTime IN (本周格子)`**。
+ *
+ * 为什么要放宽：学生投的首选时段可能在审核期间被管理员删掉（改 `song_slots` /
+ * 关某一天）。这些行的 want 已经不在本周格子里，用 IN 条件永远筛不到 ⇒
+ * 它们既排不上、也不会被「锁定前自动驳回」，永久停在「已通过·待排期」。
+ * 按日期归属周过滤，孤儿也能被正常的调济 / 驳回逻辑接住。
+ *
+ * 量级：候补最多是「一周的申请数 - 容量」，几十到几百行，全表取回过滤可接受。
+ */
+async function waitingRowsOfWeek(weekStartMs, { transaction } = {}) {
+  const rows = await Submit.findAll({
+    where: {
+      type: 1,
+      reviewStatus: S.REVIEW.APPROVED,
+      scheduleStatus: S.SCHEDULE.WAITING,
+    },
+    order: [['create_time', 'ASC'], ['id', 'ASC']],
+    transaction,
+  });
+  return rows.filter((r) => {
+    const ws = weekStartOfRow(r);
+    return !!ws && ws.getTime() === Number(weekStartMs);
+  });
+}
+
 /** 周内全部格子值（5 天 × N 时段） */
 async function slotValuesOfWeek(weekStartMs) {
   const periods = await slotSvc.getPeriods();
@@ -336,7 +392,7 @@ async function logAssignment(requestId, fromSlot, toSlot, type, reason, operator
  * 幂等：候选条件带 scheduleStatus = UNASSIGNED，重复跑只命中更少行。
  * @returns {Promise<{assigned:number, waiting:number, weeks:number}>}
  */
-async function initialAllocate(weekStartMs, { now = Date.now(), operatorId = null, transaction, dryRun = false } = {}) {
+async function initialAllocateInner(weekStartMs, { now = Date.now(), operatorId = null, transaction, dryRun = false } = {}) {
   const week = await ensureWeek(weekStartMs, { now, transaction });
   const values = await slotValuesOfWeek(weekStartMs);
   const capacity = await getCapacity();
@@ -388,13 +444,30 @@ async function initialAllocate(weekStartMs, { now = Date.now(), operatorId = nul
   }
 
   if (!dryRun) {
-    if (week.status !== WEEK_STATUS.LOCKED && week.status !== WEEK_STATUS.CANCELLED) {
+    /**
+     * 周状态推进（2026-12-10 修正）：**点播截止之后**才允许进 SCHEDULING。
+     *
+     * 原实现是无条件推：只要有一条审核通过的点歌，sweep/审核触发的排期就把
+     * DRAFT / APPLICATION 的周直接改成「排期中」——
+     *   ① 学生端看到的周状态与实际时间不符（还在收歌就显示排期中）；
+     *   ② SCHEDULING 属于 `ANCHOR_FROZEN_STATUS`，锚点从此不再跟随配置 ⇒
+     *      管理员之后改点歌窗口/审核截止，这一周的锁定时刻还是旧的（探针实测）。
+     * 现在：截止前只排位、不动状态，锚点照常随配置刷新；截止后（或 lockWeek）才进排期中。
+     */
+    const appEnd = week.applicationEndAt ? +new Date(week.applicationEndAt) : 0;
+    const reached = appEnd > 0 && now >= appEnd;
+    if (reached && week.status !== WEEK_STATUS.LOCKED
+      && week.status !== WEEK_STATUS.CANCELLED && week.status !== WEEK_STATUS.SCHEDULING) {
       await week.update({ status: WEEK_STATUS.SCHEDULING }, { transaction });
     }
     logger.info(`[songSchedule] 第一轮排期 周${week.weekStartDate}：落座 ${res.assigned}、候补 ${res.waiting}`);
   }
   return res;
 }
+
+/** 第一轮排期（对外入口）：整段进「本周临界区」，容量判定与落座不可被打断 */
+const initialAllocate = (weekStartMs, opts = {}) =>
+  withWeekLock(weekStartMs, () => initialAllocateInner(weekStartMs, opts));
 
 /* ------------------------------------------------------------------ *
  * ② 全局调剂 RescheduleAllocator
@@ -433,7 +506,7 @@ function canCrossSlot(week, now = Date.now()) {
  * @param {boolean} [opts.dryRun]    只算不写库（模拟排期预览），动作清单在 actions 里
  * @returns {Promise<{weekId, promoted, rescheduled, left, crossSlot, actions}>}
  */
-async function reschedule(weekStartMs, { now = Date.now(), operatorId = null, transaction, crossSlot = null, dryRun = false } = {}) {
+async function rescheduleInner(weekStartMs, { now = Date.now(), operatorId = null, transaction, crossSlot = null, dryRun = false } = {}) {
   const week = await ensureWeek(weekStartMs, { now, transaction });
   const values = await slotValuesOfWeek(weekStartMs);
   const capacity = await getCapacity();
@@ -446,16 +519,12 @@ async function reschedule(weekStartMs, { now = Date.now(), operatorId = null, tr
     capacity > 0 ? values.filter((v) => (counters[v] || 0) < capacity) : values
   );
 
-  const candidates = await Submit.findAll({
-    where: {
-      type: 1,
-      reviewStatus: S.REVIEW.APPROVED,
-      scheduleStatus: S.SCHEDULE.WAITING,
-      wantBroadcastTime: { [Op.in]: values },
-    },
-    order: [['create_time', 'ASC'], ['id', 'ASC']],
-    transaction,
-  });
+  /**
+   * 候选 = 本周全部 WAITING（按归属周过滤）。
+   * 不再用 `wantBroadcastTime IN (本周格子)`：那只认「首选仍在可选格子里」的人，
+   * 首选时段被管理员删掉的行会被永久漏掉（见 waitingRowsOfWeek 的说明）。
+   */
+  const candidates = await waitingRowsOfWeek(weekStartMs, { transaction });
   if (!candidates.length) return res;
 
   /**
@@ -548,6 +617,10 @@ async function reschedule(weekStartMs, { now = Date.now(), operatorId = null, tr
   return res;
 }
 
+/** 全局调剂（对外入口）：同样整段进本周临界区 —— 它也在抢格子 */
+const reschedule = (weekStartMs, opts = {}) =>
+  withWeekLock(weekStartMs, () => rescheduleInner(weekStartMs, opts));
+
 /** 释放位子之后统一调用：原位递补 + 全局调剂（幂等） */
 async function runAllocators(weekStartMs, opts = {}) {
   try {
@@ -576,7 +649,7 @@ async function afterRelease(row, opts = {}) {
  * 这样就不会出现「系统还有空位，管理员先点了锁定」的问题（那样会白白浪费位置）。
  * @param {object} opts.force 手动提前锁定（管理员点了「立即锁定」）
  */
-async function lockWeek(weekStartMs, { now = Date.now(), operatorId = null, force = false } = {}) {
+async function lockWeekInner(weekStartMs, { now = Date.now(), operatorId = null, force = false } = {}) {
   const week = await ensureWeek(weekStartMs, { now });
   if (week.status === WEEK_STATUS.LOCKED) return { ...weekView(week, now), already: true, rejected: 0 };
 
@@ -585,25 +658,52 @@ async function lockWeek(weekStartMs, { now = Date.now(), operatorId = null, forc
     return { ...weekView(week, now), already: false, tooEarly: true, rejected: 0 };
   }
 
+  const values = await slotValuesOfWeek(weekStartMs);
+  const valueSet = new Set(values);
+
+  /**
+   * ① 首选时段已失效的「已通过 · 待排期」行（2026-12-10 补）
+   *
+   * 场景：学生投完后，管理员改了可选时段（删掉某个时间）或关了某一天。
+   * 这些行的 `want_broadcast_time` 不再属于本周任何格子 ⇒ `initialAllocate`
+   * 按格子找候选永远挑不到、`reschedule` 的候选也不再按 want 筛（现在按归属周），
+   * 若不在这里处理，它们会永久停在「已通过·待排期」。
+   *
+   * 处置：接受调剂的转 WAITING（紧接着的 reschedule 会排到空位），
+   *      不接受调剂的直接系统驳回，理由写清「时段已被取消」。
+   */
+  let parked = 0;
+  let rejected = 0;
+  const unassigned = await Submit.findAll({
+    where: { type: 1, reviewStatus: S.REVIEW.APPROVED, scheduleStatus: S.SCHEDULE.UNASSIGNED },
+  });
+  for (const row of unassigned) {
+    const ws = weekStartOfRow(row);
+    if (!ws || ws.getTime() !== Number(weekStartMs)) continue;
+    if (row.wantBroadcastTime && valueSet.has(row.wantBroadcastTime)) continue;   // 正常候选，交给 initialAllocate
+    if (Number(row.allowReschedule) !== 0) {
+      const r = await S.applyChange(row, { scheduleStatus: S.SCHEDULE.WAITING }, {
+        operatorName: 'SYSTEM', reason: 'SLOT_REMOVED',
+      });
+      if (r.logs.length) parked += 1;
+    } else {
+      const r = await S.applyChange(row, {
+        scheduleStatus: S.SCHEDULE.AUTO_REJECTED,
+        rejectReason: S.SYSTEM_REASON.slotRemoved,
+        autoRejected: 1,
+        reviewTime: new Date(now),
+      }, { operatorName: 'SYSTEM', reason: 'SLOT_REMOVED' });
+      if (r.logs.length) rejected += 1;
+    }
+  }
+
   // 最后一次调度：把还能塞进空位的人都塞进去
   // 锁定时**显式**放开跨时段 —— 到了这一步点播早已截止，不可能再有新申请者
-  await initialAllocate(weekStartMs, { now, operatorId });
-  const alloc = await reschedule(weekStartMs, { now, operatorId, crossSlot: true });
+  await initialAllocateInner(weekStartMs, { now, operatorId });
+  const alloc = await rescheduleInner(weekStartMs, { now, operatorId, crossSlot: true });
 
-  // 剩下仍是 WAITING 的 → AUTO_REJECTED
-  const values = await slotValuesOfWeek(weekStartMs);
-  const waiting = await Submit.findAll({
-    where: {
-      type: 1,
-      reviewStatus: S.REVIEW.APPROVED,
-      scheduleStatus: S.SCHEDULE.WAITING,
-      [Op.or]: [
-        { wantBroadcastTime: { [Op.in]: values } },
-        { scheduledSlot: { [Op.in]: values } },
-      ],
-    },
-  });
-  let rejected = 0;
+  // ② 剩下仍是 WAITING 的 → AUTO_REJECTED（含 ① 转过来的孤儿）
+  const waiting = await waitingRowsOfWeek(weekStartMs);
   for (const row of waiting) {
     const r = await S.applyChange(row, {
       scheduleStatus: S.SCHEDULE.AUTO_REJECTED,
@@ -614,10 +714,44 @@ async function lockWeek(weekStartMs, { now = Date.now(), operatorId = null, forc
     if (r.logs.length) rejected += 1;
   }
 
+  /**
+   * ③ 本周末审完的 PENDING（2026-12-10 补）
+   *
+   * 锁定 = 审核截止。没赶上审核的申请不能就那么挂着 —— 锁周后
+   * `assertWeekOpen` 会拒绝一切补审，它们会成为永远「待审核」的死单。
+   * 统一系统驳回（auto_rejected=1 ⇒ 不占学生本周次数），理由写明超时。
+   */
+  let pendingRejected = 0;
+  const pendings = await Submit.findAll({
+    where: { type: 1, reviewStatus: S.REVIEW.PENDING },
+  });
+  for (const row of pendings) {
+    const ws = weekStartOfRow(row);
+    if (!ws || ws.getTime() !== Number(weekStartMs)) continue;
+    const r = await S.applyChange(row, {
+      reviewStatus: S.REVIEW.REJECTED,
+      rejectReason: S.SYSTEM_REASON.reviewDeadline,
+      autoRejected: 1,
+      reviewTime: new Date(now),
+    }, { operatorName: 'SYSTEM', reason: 'REVIEW_DEADLINE_PASSED' });
+    if (r.logs.length) pendingRejected += 1;
+  }
+
   await week.update({ status: WEEK_STATUS.LOCKED, lockedAt: new Date(now), lockPaused: 0 });
-  logger.info(`[songSchedule] 周 ${week.weekStartDate} 已锁定：最后调度 ${alloc.promoted + alloc.rescheduled} 条，无位自动驳回 ${rejected} 条`);
-  return { ...weekView(await WeeklySchedule.findByPk(week.id), now), already: false, rejected, lastAlloc: alloc };
+  logger.info(`[songSchedule] 周 ${week.weekStartDate} 已锁定：时段失效转候补 ${parked} 条，最后调度 ${alloc.promoted + alloc.rescheduled} 条，无位自动驳回 ${rejected} 条，超时未审驳回 ${pendingRejected} 条`);
+  return {
+    ...weekView(await WeeklySchedule.findByPk(week.id), now),
+    already: false,
+    rejected,
+    pendingRejected,
+    parked,
+    lastAlloc: alloc,
+  };
 }
+
+/** 正式锁定（对外入口）：读状态 → 三步处置 → 落锁，必须在同一临界区内 */
+const lockWeek = (weekStartMs, opts = {}) =>
+  withWeekLock(weekStartMs, () => lockWeekInner(weekStartMs, opts));
 
 /**
  * 解锁（撤销锁定）—— 超管专用，给「锁错了 / 锁完发现还要改」兜底。
@@ -636,7 +770,7 @@ async function lockWeek(weekStartMs, { now = Date.now(), operatorId = null, forc
  * ⚠️ 锚点不动：解锁后状态是 SCHEDULING，而 SCHEDULING 属于 `ANCHOR_FROZEN_STATUS`，
  * `refreshAnchors()` 不会拿新配置覆盖它 —— 这一周的调度依据必须保持原样。
  */
-async function unlockWeek(weekStartMs, { now = Date.now(), operatorId = null, restore = true } = {}) {
+async function unlockWeekInner(weekStartMs, { now = Date.now(), operatorId = null, restore = true } = {}) {
   const week = await ensureWeek(weekStartMs, { now });
   if (week.status !== WEEK_STATUS.LOCKED) {
     throw Object.assign(new Error('这一周没有锁定，无需解锁'), { code: 40001 });
@@ -645,7 +779,11 @@ async function unlockWeek(weekStartMs, { now = Date.now(), operatorId = null, re
   // ② 恢复被自动驳回的候补
   let restored = 0;
   if (restore) {
-    const values = await slotValuesOfWeek(weekStartMs);
+    /**
+     * 按归属周过滤而不是 `want IN (本周格子)`：
+     * 锁定时因「首选时段被删」被驳回的行，want 已不在格子里，用 IN 会漏掉它们
+     * （锁 → 解锁 一轮下来它们永久消失）。
+     */
     const rows = await Submit.findAll({
       where: {
         type: 1,
@@ -653,13 +791,11 @@ async function unlockWeek(weekStartMs, { now = Date.now(), operatorId = null, re
         scheduleStatus: S.SCHEDULE.AUTO_REJECTED,
         autoRejected: 1,
         rejectReason: S.SYSTEM_REASON.lockedNoSlot,
-        [Op.or]: [
-          { wantBroadcastTime: { [Op.in]: values } },
-          { scheduledSlot: { [Op.in]: values } },
-        ],
       },
     });
     for (const row of rows) {
+      const ws = weekStartOfRow(row);
+      if (!ws || ws.getTime() !== Number(weekStartMs)) continue;
       const r = await S.applyChange(row, {
         scheduleStatus: S.SCHEDULE.WAITING,
         rejectReason: null,
@@ -679,15 +815,52 @@ async function unlockWeek(weekStartMs, { now = Date.now(), operatorId = null, re
   };
 }
 
+/** 解锁（对外入口）：恢复候补 + 改状态必须原子 */
+const unlockWeek = (weekStartMs, opts = {}) =>
+  withWeekLock(weekStartMs, () => unlockWeekInner(weekStartMs, opts));
+
 /** 取消某一周的排期（管理员操作，未开始播出的周） */
-async function cancelWeek(weekStartMs, { now = Date.now(), operatorId = null } = {}) {
+async function cancelWeekInner(weekStartMs, { now = Date.now(), operatorId = null } = {}) {
   const week = await ensureWeek(weekStartMs, { now });
   if (week.status === WEEK_STATUS.LOCKED) {
     throw Object.assign(new Error('这一周已经锁定，不能取消'), { code: 40001 });
   }
+  /**
+   * 取消 = 这一周不播了。原来只改周状态，里面已排期/候补的点歌原封不动 ⇒
+   * 它们还占着格子、还会被 `markPlayed` 标成「已播放」，学生看到一首本周根本没播的歌。
+   * 这里把该周所有还活着的点歌统一转系统驳回（可逆：解锁/重排不会发生，取消是终态）。
+   * ⚠️ 只动 review=PENDING/APPROVED 的行；已驳回/已取消的不碰（幂等）。
+   */
+  const values = await slotValuesOfWeek(weekStartMs);
+  const valueSet = new Set(values);
+  const alive = await Submit.findAll({
+    where: { type: 1, reviewStatus: { [Op.in]: [S.REVIEW.PENDING, S.REVIEW.APPROVED] } },
+  });
+  let closed = 0;
+  for (const row of alive) {
+    const ws = weekStartOfRow(row);
+    if (!ws || ws.getTime() !== Number(weekStartMs)) continue;
+    // 已排到本周格子里的（含被调剂过去的）都要收；want 已失效的也算本周
+    if (row.scheduledSlot && !valueSet.has(row.scheduledSlot) && row.wantBroadcastTime
+      && !valueSet.has(row.wantBroadcastTime)) continue;
+    const changes = {
+      scheduleStatus: S.SCHEDULE.AUTO_REJECTED,
+      rejectReason: S.SYSTEM_REASON.weekCancelled,
+      autoRejected: 1,
+      reviewTime: new Date(now),
+    };
+    if (Number(row.reviewStatus) === S.REVIEW.PENDING) changes.reviewStatus = S.REVIEW.REJECTED;
+    const r = await S.applyChange(row, changes, { operatorId, operatorName: 'SYSTEM', reason: 'WEEK_CANCELLED' });
+    if (r.logs.length) closed += 1;
+  }
   await week.update({ status: WEEK_STATUS.CANCELLED });
-  return weekView(week, now);
+  logger.info(`[songSchedule] 周 ${week.weekStartDate} 已取消：连带关闭 ${closed} 条点歌`);
+  return { ...weekView(week, now), closed };
 }
+
+/** 取消（对外入口） */
+const cancelWeek = (weekStartMs, opts = {}) =>
+  withWeekLock(weekStartMs, () => cancelWeekInner(weekStartMs, opts));
 
 /* ------------------------------------------------------------------ *
  * ④ 播放标记
@@ -735,7 +908,7 @@ async function setPlayed(row, played, { now = Date.now(), operatorId = null } = 
 /**
  * 管理员手工把某条点歌放到某个时段（不可逆动作不会破坏历史链：照写 assignment_log）
  */
-async function manualAssign(row, targetSlot, { now = Date.now(), operatorId = null, reason = ASSIGN_REASON.manual } = {}) {
+async function manualAssignInner(row, targetSlot, { now = Date.now(), operatorId = null, reason = ASSIGN_REASON.manual } = {}) {
   const values = await slotValuesOfWeek(weekStartOfValue(targetSlot).getTime());
   if (!values.includes(targetSlot)) {
     throw Object.assign(new Error('目标时段不属于任何一个可选播出周'), { code: 40001 });
@@ -750,6 +923,17 @@ async function manualAssign(row, targetSlot, { now = Date.now(), operatorId = nu
   await logAssignment(row.id, from, targetSlot, ASSIGN.MANUAL, reason, operatorId);
   return r;
 }
+
+/**
+ * 人工指定时段（对外入口）：与自动排期共用同一把周锁。
+ * 人工优先不校验容量（管理员可以超排），但要和 allocator 串行 ——
+ * 否则「读空位 → 占位」被自动调剂插一脚，就会出现同一格两人都认为自己是最后一个。
+ */
+const manualAssign = (row, targetSlot, opts = {}) => {
+  const ws = weekStartOfValue(targetSlot);
+  if (!ws) return Promise.reject(Object.assign(new Error('目标时段不属于任何一个可选播出周'), { code: 40001 }));
+  return withWeekLock(ws.getTime(), () => manualAssignInner(row, targetSlot, opts));
+};
 
 /* ------------------------------------------------------------------ *
  * ⑥ 兜底 sweep（管理端手动触发 / 定时器）
@@ -835,15 +1019,7 @@ async function waitingSnapshot(weekStartMs, now = Date.now()) {
   const week = await ensureWeek(weekStartMs, { now });
   const allowCross = canCrossSlot(week, now);
   const values = await slotValuesOfWeek(weekStartMs);
-  const rows = await Submit.findAll({
-    where: {
-      type: 1,
-      reviewStatus: S.REVIEW.APPROVED,
-      scheduleStatus: S.SCHEDULE.WAITING,
-      wantBroadcastTime: { [Op.in]: values },
-    },
-    order: [['create_time', 'ASC'], ['id', 'ASC']],
-  });
+  const rows = await waitingRowsOfWeek(weekStartMs);   // 含「首选时段已失效但归属本周」的候补
   const indexOf = new Map(values.map((v, i) => [v, i]));
   const capacity = await getCapacity();
   const counters = await countSeatedBySlot(values);
@@ -877,18 +1053,7 @@ async function waitingSnapshot(weekStartMs, now = Date.now()) {
 async function waitingPosOf(row) {
   const ws = weekStartOfRow(row);
   if (!ws) return { pos: 1, ahead: 0, total: 1 };
-  const values = await slotValuesOfWeek(ws.getTime());
-  const rows = await Submit.findAll({
-    where: {
-      type: 1,
-      reviewStatus: S.REVIEW.APPROVED,
-      scheduleStatus: S.SCHEDULE.WAITING,
-      wantBroadcastTime: { [Op.in]: values },
-    },
-    attributes: ['id'],
-    order: [['create_time', 'ASC'], ['id', 'ASC']],
-    raw: true,
-  });
+  const rows = await waitingRowsOfWeek(ws.getTime());
   const i = rows.findIndex((r) => Number(r.id) === Number(row.id));
   const pos = i < 0 ? 1 : i + 1;
   return { pos, ahead: Math.max(0, pos - 1), total: rows.length };
