@@ -36,7 +36,8 @@ const token = (id, role, username) => sign({ id, username: username || `u${id}`,
 
 function seed(extraAdmins) {
   const admin = [
-    { id: 1, username: 'teacher', role: 0, status: 1, nickname: '老师' },
+    // id=1 是**指导老师**（2026-12-13 起 teacher 就是 is_root=1 那一行）
+    { id: 1, username: 'teacher', role: 0, status: 1, nickname: '老师', isRoot: 1 },
     { id: 2, username: 'cadre1', role: 1, status: 1, nickname: '社干甲', userId: 21 },
     { id: 3, username: 'staff1', role: 2, status: 1, nickname: '站员丙', userId: 31 },
     { id: 4, username: 'off', role: 1, status: 0, nickname: '已停用的人', userId: 41 },
@@ -73,11 +74,13 @@ const SUPER = () => token(1, 0, 'teacher');
   r = await call('GET', '/admin/admin/list', {}, token(2, 1, 'cadre1'));
   equal('升权后旧 token 立刻按新角色放行（不用重新登录）', r.code, 0);
 
-  /* ───────── ③ 停用：不在入口拦（拦截仍在业务层，保持既有 40301 口径）───────── */
+  /* ───────── ③ 停用：入口直接拦（2026-12-11 口径反转）─────────
+   * 原来这里断言「停用账号入口照常放行，拦截留给业务层按 40301」，
+   * 但业务层从未实现过 → 停用的人旧 token 能一直用到过期（伙伴端 /partner/* 全可调）。
+   * 现在统一为「停用 = 登录失效」：入口 40101，前端清 token 回登录页。 */
   reset();
   r = await call('GET', '/admin/profile', {}, token(4, 1, 'off'));
-  equal('停用账号的入口不受影响（没把「不让干」改成「登录失效」）', r.code, 0);
-  equal('读到的角色仍是库里的值', Number(r.data.role), 1);
+  equal('停用账号的旧 token 进不了入口（40101）', r.code, 40101);
 
   r = await call('GET', '/admin/profile', {}, SUPER());
   equal('超管自己不受影响', r.code, 0);
@@ -101,16 +104,18 @@ const SUPER = () => token(1, 0, 'teacher');
   r = await call('PUT', '/admin/admin/2', { role: 9 }, SUPER());
   equal('非法角色报参数错，不静默忽略', r.code, 40001);
 
-  /* ───────── ⑤ 最后一位超管不许被降级 ───────── */
+  /* ───────── ⑤ 指导老师的角色永久锁定（2026-12-13）─────────
+   * 原来这里测「唯一超管不许把自己降级」；现在指导老师连自己都动不了角色，
+   * 那句「至少保留一个超管」的兜底逻辑仍然在，但正常路径已经走不到它。 */
   reset();
   r = await call('PUT', '/admin/admin/1', { role: 1 }, SUPER());
-  equal('唯一超管把自己改成社干：拒绝', r.code, 40301);
-  yes('拒绝时给出的是人话', /至少保留一个超级管理员/.test(r.message || ''));
+  equal('指导老师把自己改成社干：拒绝', r.code, 40301);
+  yes('拒绝时给出的是人话', /永久锁定|指导老师/.test(r.message || ''));
 
-  // 还有第二个超管时，就可以降
+  // 指导老师可以动**别的**超管：把 teacher2 降成社干
   reset([{ id: 6, username: 'teacher2', role: 0, status: 1, nickname: '另一个超管' }]);
-  r = await call('PUT', '/admin/admin/1', { role: 1 }, SUPER());
-  equal('另有超管时允许降级', r.code, 0);
+  r = await call('PUT', '/admin/admin/6', { role: 1 }, SUPER());
+  equal('指导老师可以降别的超管', r.code, 0);
   equal('降级后角色真的是社干', Number(r.data.role), 1);
 
   /* ───────── ⑥ 站员必须挂学生档案（与直连同口径）───────── */
@@ -119,9 +124,40 @@ const SUPER = () => token(1, 0, 'teacher');
   equal('没有 userId 的账号不能改成站员', r.code, 40001);
   yes('文案说清了原因', /学生档案/.test(r.message || ''));
 
-  /* ───────── ⑦ 没这条 admin 行的 token：保持既有行为（不因加校验把人挡在门外）───────── */
+  /* ───────── ⑦ 库里根本没有这条 admin 行的 token ─────────
+   * 2026-12-11 起口径变了：入口查到 null 就按「账号已删除」40101（删除即失效），
+   * 不再退回 token 里的 role 等到 handler 里报「账号不存在」。 */
   r = await call('GET', '/admin/profile', {}, token(99, 0, 'ghost'));
-  equal('库里没有这个人：仍按原逻辑报「账号不存在」', r.code, 40101);
+  equal('库里没有这个人：登录失效（40101）', r.code, 40101);
+
+  /* ───────── ⑧ 删除即失效（2026-12-11 陛下定：账号一删，卡立即作废）─────────
+   * 以前 admin 行被删后入口沿用 token 里的 role 快照 ⇒ 被删的人还能用满 7 天，
+   * 甚至能反过来把删他的人再删一遍。 */
+  reset([{ id: 8, username: 'doomed', role: 1, status: 1, nickname: '待删账号' }]);
+  r = await call('GET', '/admin/profile', {}, token(8, 1, 'doomed'));
+  equal('删之前：旧 token 正常', r.code, 0);
+
+  r = await call('DELETE', '/admin/admin/8', {}, SUPER());
+  equal('超管删掉另一个账号：成功', r.code, 0);
+
+  r = await call('GET', '/admin/profile', {}, token(8, 1, 'doomed'));
+  equal('删之后：旧 token 下一个请求就 40101', r.code, 40101);
+  yes('文案说清是「账号已删除」', /已删除/.test(r.message || ''));
+
+  // 被删的人拿着旧 token 反手删超管：必须也拦住
+  r = await call('DELETE', '/admin/admin/1', {}, token(8, 1, 'doomed'));
+  equal('被删的人反过来删超管：拒绝', r.code, 40101);
+
+  /* ───────── ⑨ 自保护：不能删自己（「保留最后一位超管」是它的兜底同款）───────── */
+  reset();
+  r = await call('DELETE', '/admin/admin/1', {}, SUPER());
+  equal('不能删除自己', r.code, 40301);
+  yes('文案说清原因', /不能删除自己/.test(r.message || ''));
+
+  // 另有超管时，删掉对方是允许的（超管平权，不是漏洞）
+  reset([{ id: 9, username: 'teacher2', role: 0, status: 1, nickname: '另一个超管' }]);
+  r = await call('DELETE', '/admin/admin/9', {}, SUPER());
+  equal('还有别的超管时，可以删掉对方', r.code, 0);
 
   console.log(`\n结论：断言 ${checks} 项 / 失败 0 项`);
 })().catch((err) => {

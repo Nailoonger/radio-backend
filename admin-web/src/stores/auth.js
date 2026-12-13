@@ -17,6 +17,11 @@ export const useAuthStore = defineStore('auth', {
   }),
   getters: {
     isSuperAdmin: (s) => s.admin?.role === 0,
+    /**
+     * 指导老师（2026-12-13）：唯一能管超管的人。
+     * 后端可能回 true/false（新接口）或 1/0（旧数据），两种都认。
+     */
+    isRoot: (s) => s.admin?.isRoot === true || Number(s.admin?.isRoot) === 1,
     isLoggedIn: (s) => !!s.token,
   },
   actions: {
@@ -27,7 +32,15 @@ export const useAuthStore = defineStore('auth', {
       localStorage.setItem('admin_token', data.token);
       localStorage.setItem('admin_info', JSON.stringify(data.admin));
       freshAt = Date.now();          // 刚登录拿到的就是最新的，别马上再对一次
-      return data.admin;
+      /**
+       * 首登标记也落一份：
+       * 改密对话框没走完就刷新页面的话，路由守卫据此把人送回登录页，
+       * 否则会进到 Dashboard，然后每个接口都被 40301「请先修改初始密码」挡住。
+       */
+      localStorage.setItem('admin_pwd_default', data.isDefaultPwd ? '1' : '0');
+      // ⚠️ 返回整包（含 isDefaultPwd）：登录页要据此强制改密。
+      //    只返回 admin 的话，前端永远不知道这人还在用初始密码。
+      return data;
     },
     async fetchProfile() {
       const data = await http.get('/admin/profile');
@@ -82,9 +95,21 @@ export const useAuthStore = defineStore('auth', {
       freshPending = null;
       localStorage.removeItem('admin_token');
       localStorage.removeItem('admin_info');
+      localStorage.removeItem('admin_pwd_default');
     },
     async changePassword(oldPassword, newPassword) {
-      return http.put('/admin/change-password', { oldPassword, newPassword });
+      const data = await http.put('/admin/change-password', { oldPassword, newPassword });
+      /**
+       * 改密会吐一个新 token（首登闸门要它：旧 token 带 `pwdDefault: true`，
+       * 不换掉的话改完密仍然被 `adminAuth` 拦在门外）。
+       */
+      if (data && data.token) {
+        this.token = data.token;
+        localStorage.setItem('admin_token', data.token);
+        localStorage.removeItem('admin_pwd_default');
+        freshAt = Date.now();
+      }
+      return data;
     },
   },
 });

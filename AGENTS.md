@@ -39,6 +39,14 @@ docker compose build radio-backend   # 后端
 # 热加载 nginx（不用重启）
 docker exec radio-nginx nginx -s reload
 
+# schema 自检（补「模型有、库里没有」的列；幂等，只加不改不删）
+# ⚠️ 容器启动时 src/wait-and-start.js 会自动跑一次，一般不用手动执行。
+#    只有「容器已在跑但缺列」时才需要手动补：
+docker compose exec radio-backend node scripts/db-repair.js
+
+# 对账：schema.sql vs 模型定义（纯静态、不连库，应输出「所有表一致」）
+node scripts/_schema-diff.js
+
 # MySQL CLI
 docker exec -it radio-mysql mysql -uroot -proot123 radio_station
 ```
@@ -100,6 +108,37 @@ src/
 - 错误码 `40302 MODULE_DISABLED` = 模块已关闭
 - JWT 默认 7 天过期
 - 微信 access_token 自动缓存到内存
+- **指导老师唯一（2026-12-13）**：`admin.is_root = 1` 全库有且仅有一行，它就是「指导老师」。
+  - 这一列**没有任何接口可写**：只能迁移 / `node scripts/admin-root.js <show|set|reset-password|enable|init>`；
+    启动时 `src/services/adminRootService.ensureSingleRoot()`（云端在 `/admin/login`）做幂等自检：
+    0 行按 `INIT_ADMIN_USERNAME` / 最小 id 的 role=0 回填，多行只留最小 id，被降级 / 停用则拉回 role=0 / status=1，都打 warn。
+  - 权限：指导老师能管所有超管；**超管之间互不可编辑**（改 / 停用 / 删除 / 重置密码 /
+    把人升成 role=0 全 40301）；超管的账号列表**不返回**指导老师那一行（分页前过滤）；
+    指导老师自己也只留昵称、密码，角色 / 状态 / 删除永久锁死。
+  - 唯一裁决点 `src/services/adminGuard.js`（云端逐字同口径 `cloud/.../services/adminGuard.js`），
+    接在 8 个写入口：直连 create/update/remove、云端 create/update/remove/resetPasswordBatch、
+    伙伴端 importAccounts；判定见 `tests/admin-root.test.js`（16 条）与
+    `cloud/scripts/test-admin-root.js`（源码 36 / 产物 32 条）。
+  - `isRoot` **不进 JWT**：`adminLive` 每请求查库带入 `req.admin.isRoot` / `ctx.adminLive.isRoot`，
+    `/admin/profile` 与登录返回体都带 `isRoot`；改完立刻生效。
+- **停用即失效（2026-12-11）**：`admin.status=0` → 后台/伙伴端下一个请求就断
+  （src `adminAuth` 401 / 云函数 `requireAdmin` 40101，前端清 token 回登录页）；
+  `user.status=0` → 后台登录被拒（40301「账号已停用，请联系广播站」），学生端 token 同样作废。
+  两端状态位**不联动**（后台停用不影响学生端，反之亦然）。
+- **删除即失效（2026-12-11）**：`admin` 行被删 → 旧 token 下一个请求就 401「账号已删除」。
+  实现点：入口 `adminLive` 查到 null 是「已被删」而非「没预取」，鉴权层见到 null 直接拒；
+  `undefined`（脚本直调 handler）才沿用 token 里的 role。删账号前仍建议先停用（语义更清楚）。
+- **后台登录限流 key = 客户端 IP + 用户名**，依赖 `app.set('trust proxy', 1)`
+  （nginx 已传 X-Forwarded-For）；不设 trust proxy 会退化成全站共用一个桶。
+- 存量老师（`admin.userId` 为空）首次登录时按 `admin.password` 校验并**惰性补建** user 行；
+  `admin.userId` 有值却查不到人 = 该 user 行已被删（整届清理 purge），登录直接拒绝，不复活。
+- **首登强制改密（2026-12-11）**：初始密码是 `user` + 学号（公开可猜）。
+  `/admin/login` 返回 `isDefaultPwd`，token 里带 `pwdDefault`；
+  `adminAuth`（及云端 `requireAdmin`）对 `pwdDefault === true` 只放行
+  `/admin/change-password` 与 `/admin/logout`，其余 40301「请先修改初始密码」。
+  改密接口吐回 `pwdDefault: false` 的新 token，前端必须换掉。
+  没有该字段的存量 token 一律放行（避免把已登录的人踢下线）。
+  ⚠️ 老师（`pwdChangedAt` 为空）首登也会被要求改密，属预期。
 - 风采展示：`GET /api/user/showcase` 一次返回 `{cadre, staff(按部门分组), cadreTotal, staffTotal}`；
   详情分两个接口 `/api/user/cadre/:id` 与 `/api/user/staff/:id`（仅 is_show=1，隐藏成员返回 40401）
 

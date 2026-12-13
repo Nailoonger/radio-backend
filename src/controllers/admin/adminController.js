@@ -14,11 +14,18 @@ const { Op } = require('sequelize');
 const { Admin, User } = require('../../models');
 const { success, ApiError, Codes } = require('../../utils/response');
 const account = require('../../services/accountPasswordService');
+const guard = require('../../services/adminGuard');
 
 exports.list = async (req, res, next) => {
   try {
     const { page = 1, pageSize = 20, keyword } = req.query;
     const where = {};
+    /**
+     * 指导老师那一行只给指导老师自己看（2026-12-13 陛下定：直接隐藏）。
+     * ⚠️ 过滤写在 SQL 的 where 里而不是取完再 filter —— 否则 total 会把那一行算进去，
+     *    分页和「共 N 个后台账号」立刻对不上。
+     */
+    if (!guard.isRoot(req.admin)) where.isRoot = 0;
     if (keyword) {
       where[Op.or] = [
         { username: { [Op.like]: `%${keyword}%` } },
@@ -28,7 +35,7 @@ exports.list = async (req, res, next) => {
     const offset = (parseInt(page, 10) - 1) * parseInt(pageSize, 10);
     const { rows, count } = await Admin.findAndCountAll({
       where,
-      attributes: ['id', 'username', 'nickname', 'role', 'status', 'lastLoginAt', 'createTime'],
+      attributes: ['id', 'username', 'nickname', 'role', 'status', 'isRoot', 'lastLoginAt', 'createTime'],
       order: [['id', 'ASC']],
       offset,
       limit: parseInt(pageSize, 10),
@@ -65,6 +72,11 @@ exports.create = async (req, res, next) => {
     if (![0, 1, 2].includes(Number(role))) {
       throw new ApiError(Codes.PARAM_ERROR, '角色必须为 0(超管) / 1(社干) / 2(站员)');
     }
+    /**
+     * 授予超管 = 只有指导老师能做（2026-12-13）。
+     * 社干 / 站员 / 超管都能建，超管这一档不对任何超管开放。
+     */
+    if (Number(role) === 0) guard.assertCanGrantSuper(req.admin);
 
     const r = await account.createAdminFromStudent({ userId: uid, role, nickname });
     return success(res, {
@@ -85,6 +97,16 @@ exports.update = async (req, res, next) => {
   try {
     const admin = await Admin.findByPk(req.params.id);
     if (!admin) throw new ApiError(Codes.NOT_FOUND, '账号不存在');
+    /**
+     * 指导老师 / 超管 / 自己的裁决（2026-12-13）：直连与云端逐字同口径，
+     * 见 `services/adminGuard.assertCanManage`。放在改任何字段之前 ——
+     * 一旦先写了 nickname 再拒，响应是失败但库里已经变了。
+     */
+    guard.assertCanManage(req.admin, admin, 'update', {
+      role: req.body.role,
+      status: req.body.status,
+      password: req.body.password,
+    });
     if (req.body.nickname !== undefined) admin.nickname = req.body.nickname;
     /**
      * 状态：**必须显式解析，不能用 truthy 判断**。
@@ -176,11 +198,13 @@ exports.update = async (req, res, next) => {
 
 exports.remove = async (req, res, next) => {
   try {
-    if (parseInt(req.params.id, 10) === req.admin.id) {
-      throw new ApiError(Codes.FORBIDDEN, '不能删除自己');
-    }
     const admin = await Admin.findByPk(req.params.id);
     if (!admin) throw new ApiError(Codes.NOT_FOUND, '账号不存在');
+    /**
+     * 谁能删谁（2026-12-13）：指导老师谁都不能删、超管只能由指导老师删、
+     * 自己不能删自己。原来的「不能删自己」被并入同一个裁决点。
+     */
+    guard.assertCanManage(req.admin, admin, 'delete');
     if (admin.role === 0) {
       // 检查是否还有其它超级管理员
       const otherSuper = await Admin.count({ where: { role: 0, id: { [Op.ne]: admin.id } } });

@@ -98,6 +98,7 @@ button.btn[disabled] { opacity: .45; }
   display: flex; align-items: flex-end;
 }
 .sheet {
+  position: relative;                 /* 右上角 ✕ 的定位基准 */
   width: 100%; max-height: 75vh;
   background: #FFFFFF; border-radius: 38rpx 38rpx 0 0;
   padding: 0 0 calc(24rpx + env(safe-area-inset-bottom));
@@ -108,34 +109,68 @@ button.btn[disabled] { opacity: .45; }
   background: #E3E3E8; margin: 16rpx auto 0;
 }
 
-/* ── 单账号抽屉 ── */
-.aw-hd { display: flex; align-items: center; gap: 20rpx; padding: 36rpx 36rpx 0; }
+/* ── 单账号抽屉（v3：任务区 / 居中动作列 / 贴底主按钮） ──
+   ⚠️ 动作行一律 `<view>`。用 `<button>` 会被微信默认样式（display:block +
+      margin-left/right:auto）在列里压成定宽，实测只占卡片 47%（2026-11-14 真机）。
+   ⚠️ 主按钮的 hover 类必须写 `button.aw-main-on`：`button.aw-main`(0,1,1)
+      会压掉单类 `.aw-main-on`(0,1,0) 的 background。 */
+.aw-x {
+  position: absolute; right: 17rpx; top: 46rpx;
+  width: 85rpx; height: 85rpx;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 9999rpx;
+}
+.aw-x-on { background: #F4F4F7; }
+.aw-x-a, .aw-x-b {
+  position: absolute; left: 50%; top: 50%;
+  width: 26rpx; height: 3rpx; margin: -1.5rpx 0 0 -13rpx;
+  border-radius: 2rpx; background: #A9A9B2;
+}
+.aw-x-a { transform: rotate(45deg); }
+.aw-x-b { transform: rotate(-45deg); }
+
+.aw-hd { display: flex; align-items: center; gap: 20rpx; padding: 36rpx 110rpx 0 36rpx; }
 .aw-nm { font-size: 44rpx; font-weight: 600; letter-spacing: -.8rpx; color: #1D1D1F; line-height: 1.3; }
 .aw-sub { margin: 14rpx 36rpx 0; font-size: 25rpx; color: #76767E; line-height: 1.5; }
-.aw-pw {
-  display: flex; align-items: center; justify-content: space-between;
-  margin: 28rpx 36rpx 0; padding: 26rpx 28rpx;
-  background: #F7F7F9; border-radius: 24rpx;
-}
-.aw-pw-lb { font-size: 25rpx; color: #76767E; }
-.aw-pw-v { font-size: 28rpx; color: #1D1D1F; font-variant-numeric: tabular-nums; }
-.aw-pw-tip { margin: 12rpx 36rpx 0; font-size: 22rpx; color: #76767E; line-height: 1.5; }
 
-.aw-acts {
-  display: flex; flex-direction: column;
-  margin: 28rpx 36rpx 0;
-  border: 2rpx solid #E8E9EF; border-radius: 28rpx; overflow: hidden;
+/* 任务区：无底色、无边框，只靠字号说话 */
+.aw-task { margin: 40rpx 36rpx 0; }
+.aw-lab { display: block; font-size: 22rpx; color: #76767E; letter-spacing: .8rpx; line-height: 1.4; }
+.aw-val { display: block; margin-top: 8rpx; }
+.aw-val.mono {
+  font-size: 50rpx; font-weight: 500; letter-spacing: -.6rpx; line-height: 1.2;
+  color: #1D1D1F; font-variant-numeric: tabular-nums;
+  font-family: Menlo, Consolas, "SF Mono", monospace;
 }
-button.aw-btn {
-  min-height: 100rpx; margin: 0; padding: 0;
-  border: 0; border-bottom: 2rpx solid #F2F2F5; border-radius: 0;
-  background: #FFFFFF; color: #1D1D1F;
-  font-size: 28rpx; font-weight: 400; line-height: 1;
+.aw-val.plain { font-size: 34rpx; font-weight: 400; color: #3A3A3E; line-height: 1.35; }
+.aw-note { display: block; margin-top: 10rpx; font-size: 22rpx; color: #76767E; line-height: 1.55; }
+
+/* 一条细线切开「看账号」和「动作」 */
+.aw-div { height: 2rpx; margin: 36rpx 36rpx 0; background: #F1F1F4; }
+
+/* 动作区：居中一列，行间细线，不带箭头 */
+.aw-acts { margin: 0 36rpx; }
+.aw-row {
   display: flex; align-items: center; justify-content: center;
+  min-height: 104rpx; font-size: 28rpx; color: #3A3A3E;
+  border-bottom: 2rpx solid #F1F1F4;
 }
-button.aw-btn::after { border: 0; }
-button.aw-btn:last-child { border-bottom: 0; }
-button.aw-btn.danger { color: #B42318; }
+.aw-row:last-child { border-bottom: 0; }
+.aw-row.danger { color: #B42318; }
+.aw-row-on { background: #FAFAFC; }
+
+/* 唯一主按钮：贴弹层最底 */
+button.aw-main {
+  display: flex; align-items: center; justify-content: center;
+  width: calc(100% - 72rpx); height: 96rpx; margin: 46rpx 36rpx 0; padding: 0;
+  border: 0; border-radius: 9999rpx;
+  background: #0066CC; color: #FFFFFF;
+  font-size: 28rpx; font-weight: 500; line-height: 1;
+}
+button.aw-main::after { border: 0; }
+button.aw-main-on { background: #0059B3; }
+/* 不可操作态（指导老师 / 自己的行 / 非指导老师看超管）：2026-12-13 */
+button.aw-main.off { background: #EDEDF0; color: #9A9AA0; }
 
 .sw-foot { padding: 32rpx 36rpx 8rpx; }
 .sw-foot.row2 { display: flex; gap: 20rpx; }

@@ -24,6 +24,15 @@ const adminRouter = require('./routes/admin');
 
 const app = express();
 
+/**
+ * 反向代理后面必须声明（2026-12-11）。
+ * 线上链路是 浏览器 → radio-nginx → radio-backend，nginx 已传 X-Real-IP / X-Forwarded-For。
+ * 不设这个，`req.ip` 恒等于 nginx 容器 IP —— 「按 IP 限流」就退化成全站共用一个桶：
+ * 管理端登录 10 次/分钟会被任意一个人打满，之后所有人都登不进。
+ * 用数字 1（只信任最近一跳）而不是 true，避免 XFF 可伪造。
+ */
+app.set('trust proxy', 1);
+
 // 安全头（小程序跨域不需要CSP，放宽）
 app.use(helmet({ contentSecurityPolicy: false }));
 
@@ -86,6 +95,15 @@ async function start() {
 
     // 自动初始化种子数据（幂等）
     await seedAll();
+
+    /**
+     * 指导老师唯一性自检（2026-12-13）：
+     * `admin.is_root` 没有任何接口可写，所以「谁是指导老师」只能在这里定。
+     * 0 行按配置账号名 / 最小 id 的 role=0 回填；多行只留最小 id；
+     * 被改坏（降级 / 停用）拉回 role=0 / status=1。三种情况都打 warn。
+     * 幂等：恰好一行且合规时不写库。
+     */
+    await require('./services/adminRootService').ensureSingleRoot();
 
     // 预热模块开关缓存
     await switchService.ensureLoaded();

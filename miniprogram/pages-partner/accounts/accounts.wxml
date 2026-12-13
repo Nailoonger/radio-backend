@@ -58,37 +58,44 @@
     </view>
   </view>
 
-  <!-- ═════════ 单账号抽屉 ═════════ -->
+  <!-- ═════════ 单账号抽屉（v3：任务区 / 居中动作列 / 贴底主按钮） ═════════
+       结构：姓名+状态 → 学号·角色·部门 → 任务区（密码或状态）→ 细线 → 动作行 → 蓝胶囊。
+       ⚠️ 动作行必须用 view 元件：button 会吃到微信那套 display:block + 左右 auto margin，
+          在列里被压成定宽（2026-11-14 真机踩过，四个动作只占 47% 宽）。
+       ⚠️ 主按钮按状态走 mainAct：copy / resetcopy / restore，别在 wxml 里写三套 if。 -->
   <view class="overlay" wx:if="{{who}}" bindtap="onCloseWho">
     <view class="sheet" catchtap="noop">
       <view class="sheet-grab"></view>
+      <view class="aw-x" hover-class="aw-x-on" catchtap="onCloseWho" aria-label="关闭">
+        <view class="aw-x-a"></view>
+        <view class="aw-x-b"></view>
+      </view>
+
       <view class="aw-hd">
         <text class="aw-nm">{{who.name}}</text>
         <text class="acc-bd {{who.stCls}}">{{who.stText}}</text>
       </view>
       <view class="aw-sub">{{who.sub}}</view>
 
-      <view class="aw-pw" wx:if="{{who.initPwd}}">
-        <text class="aw-pw-lb">初始密码</text>
-        <text class="aw-pw-v">{{who.initPwd}}</text>
-      </view>
-      <!-- 登录过的人密码大概率已经改过：别让超管拿这个明文去发给人 -->
-      <view class="aw-pw-tip" wx:if="{{who.initPwd && who.stKey === 'ok'}}">
-        这个账号登录过，密码可能已经改过。要给他一个能用的密码，先「重置密码」。
+      <!-- 任务区：这一屏最该被看见的那样东西（密码 / 已失效 / 已停用） -->
+      <view class="aw-task">
+        <text class="aw-lab">{{who.pwdLabel}}</text>
+        <text class="aw-val {{who.pwdMono ? 'mono' : 'plain'}}">{{who.pwdValue}}</text>
+        <text class="aw-note">{{who.pwdNote}}</text>
       </view>
 
-      <view class="aw-acts">
-        <button class="aw-btn" hover-class="pressed" bindtap="onCopy">复制账号密码</button>
-        <button class="aw-btn" hover-class="pressed" bindtap="onResetOne">重置密码</button>
-        <button class="aw-btn" hover-class="pressed" bindtap="onToggleStatus">
-          {{who.stKey === 'off' ? '恢复启用' : '停用账号'}}
-        </button>
-        <button class="aw-btn danger" hover-class="pressed" bindtap="onRemove">删除账号</button>
+      <view class="aw-div"></view>
+
+      <!-- 动作区：居中一列，行间细线，不带箭头（点了就执行，没有下一层）
+           ⚠️ 指导老师 / 自己 / 超管看超管：canManage=false，连「删除」都不画 -->
+      <view class="aw-acts" wx:if="{{who.canManage}}">
+        <view wx:if="{{who.canResetRow}}" class="aw-row" hover-class="aw-row-on" bindtap="onResetOne">重置密码</view>
+        <view wx:if="{{who.canStopRow}}" class="aw-row" hover-class="aw-row-on" bindtap="onToggleStatus">停用账号</view>
+        <view class="aw-row danger" hover-class="aw-row-on" bindtap="onRemove">删除账号</view>
       </view>
 
-      <view class="sw-foot">
-        <button class="btn ghost" hover-class="pressed" bindtap="onCloseWho">关闭</button>
-      </view>
+      <button class="aw-main {{who.canManage ? '' : 'off'}}" hover-class="{{who.canManage ? 'aw-main-on' : 'none'}}"
+              bindtap="onMain" disabled="{{!who.canManage}}">{{who.mainText}}</button>
     </view>
   </view>
 

@@ -53,8 +53,8 @@ const T = new Date('2026-10-01T10:00:00+08:00');
 function seedBase() {
   return {
     admin: [
-      // 超管老师：**刻意不给 userId**，用来验惰性补建
-      { _id: 'ad1', id: 1, username: 'root', password: OLD_ADMIN_HASH, nickname: '超管', role: 0, status: 1,
+      // 超管老师：**刻意不给 userId**，用来验惰性补建；isRoot=1 = 指导老师（2026-12-13）
+      { _id: 'ad1', id: 1, username: 'root', password: OLD_ADMIN_HASH, nickname: '超管', role: 0, status: 1, isRoot: 1,
         userId: null, lastLoginAt: null, createTime: T, updateTime: T },
       // 站员：挂在学生 user 上，密码事实源在 user
       { _id: 'ad2', id: 2, username: '20240101', password: OLD_ADMIN_HASH, nickname: '沈方', role: 2, status: 1,
@@ -120,7 +120,10 @@ function adminOf(username) {
   reset();
 
   // 三条 token 指向同一个人：后台 / 伙伴端 / 学生端
-  const adminTok = (await H.call(H.req('POST', '/admin/login', { username: '20240101', password: STUDENT_PWD }))).data.token;
+  // ⚠️ adminTok 用手签而不是走 /admin/login：种子里的 20240101 是「初始密码」状态
+  //    （pwdChangedAt=null），真登录会拿到 pwdDefault=true，随后 /admin/profile 被首登闸门
+  //    40301 挡掉 —— 那是另一条用例覆盖的行为，这里要测的是「改密让旧 token 失效」。
+  const adminTok = sign({ id: 2, username: '20240101', role: 2, pv: 0 });
   const stuTok = sign({ openid: '20240101', uid: 1, username: '20240101', pv: 0 });
 
   eq('改密前：后台 token 可用', (await H.call(H.req('GET', '/admin/profile', {}, adminTok))).code, 0);

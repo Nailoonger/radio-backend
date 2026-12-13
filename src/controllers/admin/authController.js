@@ -42,31 +42,59 @@ exports.login = async (req, res, next) => {
       ok = await account.passwordMatches(user, password);
       if (ok) await account.bindAdminUser(admin, user);
     } else {
+      /**
+       * 兜底只给「从未绑定过 user 行」的存量老师（admin.userId 为空，登录时惰性补建）。
+       *
+       * ⚠️ admin.userId 有值、却查不到人 = 那条 user 行**被删了**（整届清理 purge 会删），
+       *   这时绝不能回退比 admin.password —— 那是建号时的密码镜像，
+       *   等于「删掉的账号拿旧密码复活」。
+       */
+      if (admin.userId) {
+        throw new ApiError(Codes.UNAUTHORIZED, '账号档案已失效，请联系超级管理员');
+      }
       ok = Boolean(admin.password) && await bcrypt.compare(password, admin.password);
       if (ok) user = await account.ensureTeacherProfile(admin);
     }
     if (!ok || !user) {
       throw new ApiError(Codes.UNAUTHORIZED, '账号或密码错误');
     }
+    /**
+     * student 档案被停用 = 这个人已被广播站除名，后台也不该再进。
+     * 之前只查 admin.status，会出现「登录成功、进去每个接口都 401」的横跳。
+     */
+    if (Number(user.status) !== 1) {
+      throw new ApiError(Codes.FORBIDDEN, '账号已停用，请联系广播站');
+    }
 
     admin.lastLoginAt = new Date();
     await admin.save();
 
-    // token 结构不变，只多带 pv（改密后旧 token 立刻作废）
+    /**
+     * 还在用初始密码？（pwdChangedAt 为空 = 从没改过）
+     * 初始密码是 `user` + 学号，公开可猜 ⇒ 前端必须强制先改密，
+     * 服务端在 adminAuth 里按 token 的 pwdDefault 拦（见 middlewares/auth.js）。
+     */
+    const isDefaultPwd = !user.pwdChangedAt;
+
+    // token 结构不变，只多带 pv（改密后旧 token 立刻作废）+ pwdDefault（首登闸门）
     const token = sign({
       id: admin.id,
       username: admin.username,
       role: admin.role,
       pv: pwdVersionOf(user.pwdChangedAt),
+      pwdDefault: isDefaultPwd,
     });
 
     return success(res, {
       token,
+      isDefaultPwd,
       admin: {
         id: admin.id,
         username: admin.username,
         nickname: admin.nickname,
         role: admin.role,
+        // 指导老师标记：前端据此决定「能否授予超管 / 能否看见那一行」
+        isRoot: Number(admin.isRoot) === 1,
       },
     }, '登录成功');
   } catch (e) {
@@ -80,7 +108,7 @@ exports.login = async (req, res, next) => {
 exports.profile = async (req, res, next) => {
   try {
     const admin = await Admin.findByPk(req.admin.id, {
-      attributes: ['id', 'username', 'nickname', 'role', 'lastLoginAt', 'createTime'],
+      attributes: ['id', 'username', 'nickname', 'role', 'status', 'isRoot', 'lastLoginAt', 'createTime'],
     });
     if (!admin) throw new ApiError(Codes.UNAUTHORIZED, '账号不存在');
     return success(res, admin);
@@ -131,6 +159,8 @@ exports.changePassword = async (req, res, next) => {
         username: admin.username,
         role: admin.role,
         pv: pwdVersionOf(user.pwdChangedAt),
+        // 刚改完密，首登闸门必须解开（否则新 token 还带着 true，改完照样进不去）
+        pwdDefault: false,
       }),
     }, '密码修改成功');
   } catch (e) {

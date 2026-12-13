@@ -67,7 +67,9 @@ describe('逻辑修复回归（2026-12-10）', () => {
     const call = (body) => new Promise((resolve, reject) => {
       const res = { status() { return res; }, json(d) { resolve(d); } };
       adminController.update(
-        { params: { id: admin.id }, body, admin: { id: 999 } },
+        // 2026-12-13 起超管状态归 adminGuard 管：这里直调 controller，
+        // actor 必须是「指导老师」（role=0 + isRoot），否则改别的超管会被 40301 拦掉。
+        { params: { id: admin.id }, body, admin: { id: 999, role: 0, isRoot: true } },
         res,
         (e) => (e ? reject(e) : resolve(null))
       );

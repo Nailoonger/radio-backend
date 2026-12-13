@@ -1,0 +1,1120 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>超管权限重塑 · 方案 v1</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --ink: #1D1D1F;
+    --sub: #6E6E73;
+    --line: #E5E5EA;
+    --bg: #F5F5F7;
+    --card: #FFFFFF;
+    --accent: #0066CC;
+    --ok: #1D7D46;
+    --deny: #B42318;
+    --dark: #272729;
+  }
+  html { scroll-behavior: smooth; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Source Han Sans SC", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    line-height: 1.7;
+    padding-bottom: 80px;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 28px; }
+
+  /* ── 顶栏 ── */
+  .topbar {
+    position: sticky; top: 0; z-index: 20;
+    background: rgba(245,245,247,.86);
+    backdrop-filter: saturate(180%) blur(14px);
+    -webkit-backdrop-filter: saturate(180%) blur(14px);
+    border-bottom: 1px solid var(--line);
+  }
+  .topbar .wrap { display: flex; align-items: center; gap: 18px; height: 52px; }
+  .topbar .brand { font-size: 13px; font-weight: 600; letter-spacing: .5px; }
+  .topbar nav { display: flex; gap: 16px; margin-left: auto; overflow: hidden; }
+  .topbar nav a {
+    font-size: 12.5px; color: var(--sub); text-decoration: none;
+    padding: 4px 0; border-bottom: 1px solid transparent; white-space: nowrap;
+  }
+  .topbar nav a:hover { color: var(--ink); border-bottom-color: var(--ink); }
+
+  /* ── 头部 ── */
+  header.hero { padding: 54px 0 34px; }
+  .eyebrow {
+    font-size: 12px; letter-spacing: 1.4px; color: var(--sub);
+    text-transform: uppercase; margin-bottom: 14px;
+  }
+  h1 { font-size: 38px; font-weight: 600; letter-spacing: .5px; line-height: 1.25; }
+  .lead {
+    margin-top: 16px; font-size: 16px; color: #3A3A3C; max-width: 780px;
+  }
+  .lead b { font-weight: 600; }
+
+  .chips { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 22px; }
+  .chip {
+    font-size: 12.5px; color: var(--sub);
+    background: #fff; border: 1px solid var(--line); border-radius: 999px;
+    padding: 6px 14px;
+  }
+  .chip b { color: var(--ink); font-weight: 600; }
+
+  /* ── 章节 ── */
+  section { margin-top: 46px; }
+  .shead { display: flex; align-items: baseline; gap: 14px; margin-bottom: 18px; }
+  .num {
+    font-size: 12px; color: var(--sub); letter-spacing: 1.2px;
+    font-variant-numeric: tabular-nums; padding-top: 3px;
+  }
+  h2 { font-size: 22px; font-weight: 600; letter-spacing: .3px; }
+  .shint { font-size: 13px; color: var(--sub); margin-left: auto; text-align: right; }
+
+  .card {
+    background: var(--card); border: 1px solid var(--line);
+    border-radius: 14px; padding: 22px 24px;
+  }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+
+  /* ── 病根 ── */
+  .pain { background: var(--dark); color: #F5F5F7; border-radius: 16px; padding: 26px 28px; }
+  .pain h2 { color: #fff; font-size: 18px; margin-bottom: 6px; }
+  .pain .psub { font-size: 12.5px; color: #A1A1A6; margin-bottom: 20px; }
+  .pain ol { list-style: none; display: grid; gap: 16px; }
+  .pain li { display: grid; grid-template-columns: 26px 1fr; gap: 14px; }
+  .pain .idx {
+    width: 26px; height: 26px; border-radius: 50%;
+    border: 1px solid #4A4A4D; color: #C7C7CC;
+    font-size: 12px; display: flex; align-items: center; justify-content: center;
+  }
+  .pain .t { font-size: 14.5px; font-weight: 600; color: #fff; }
+  .pain .d { font-size: 13px; color: #A1A1A6; line-height: 1.75; margin-top: 3px; }
+  .pain code, code.inline {
+    font-family: "SF Mono", "Cascadia Mono", Consolas, monospace;
+    font-size: 12px; background: #333335; color: #F5F5F7;
+    border-radius: 5px; padding: 1px 6px;
+  }
+  code.inline { background: #F2F2F5; color: #3A3A3C; }
+
+  /* ── 身份模型 ── */
+  .tier { position: relative; }
+  .tier .badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 11px; letter-spacing: .6px; color: var(--sub);
+    border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px;
+    margin-bottom: 12px;
+  }
+  .tier.root { border-color: var(--dark); }
+  .tier.root .badge { border-color: var(--dark); color: var(--dark); }
+  .tier h3 { font-size: 17px; font-weight: 600; }
+  .tier .who { font-size: 12.5px; color: var(--sub); margin-top: 2px; }
+  .tier p { font-size: 13px; color: #3A3A3C; margin-top: 12px; }
+  .tier .field {
+    margin-top: 14px; padding-top: 12px; border-top: 1px dashed #EFEFF2;
+    font-size: 12px; color: var(--sub);
+  }
+  .tier .field b {
+    font-family: "SF Mono", Consolas, monospace;
+    font-size: 11.5px; color: var(--ink); font-weight: 500;
+  }
+
+  .invariants { margin-top: 14px; display: grid; gap: 8px; }
+  .invariants p { font-size: 13px; color: #3A3A3C; padding-left: 16px; position: relative; }
+  .invariants p::before {
+    content: ""; position: absolute; left: 0; top: 9px;
+    width: 5px; height: 5px; border-radius: 50%; background: var(--accent);
+  }
+
+  /* ── 矩阵 ── */
+  .switch { display: inline-flex; background: #EDEDF0; border-radius: 10px; padding: 3px; gap: 2px; }
+  .switch button {
+    border: 0; background: transparent; cursor: pointer;
+    font-family: inherit; font-size: 12.5px; color: var(--sub);
+    padding: 6px 16px; border-radius: 8px; transition: color .2s, background .2s;
+  }
+  .switch button.on { background: #fff; color: var(--ink); font-weight: 600; box-shadow: 0 0 0 1px rgba(0,0,0,.05); }
+
+  .tablewrap { overflow-x: auto; margin-top: 16px; }
+  table.mx { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 700px; }
+  table.mx th, table.mx td {
+    padding: 12px 14px; border-bottom: 1px solid #EFEFF2; text-align: center;
+    white-space: nowrap;
+  }
+  table.mx th { font-weight: 500; color: var(--sub); font-size: 12px; letter-spacing: .3px; }
+  table.mx th.actor, table.mx td:first-child { text-align: left; }
+  table.mx td:first-child { color: #1D1D1F; font-weight: 500; }
+  table.mx thead tr { background: #FAFAFB; }
+  table.mx thead th.rootcol { color: var(--ink); font-weight: 600; }
+  table.mx tbody tr:hover td { background: #FBFBFD; }
+  table.mx td.act { font-variant-numeric: tabular-nums; }
+
+  .y { color: var(--ok); font-weight: 600; }
+  .n { color: var(--deny); font-weight: 600; }
+  .d { color: #C2C2C7; }
+
+  .mnote {
+    margin-top: 14px; font-size: 12.5px; color: var(--sub);
+    background: #F7F7F9; border: 1px solid var(--line); border-radius: 10px;
+    padding: 11px 14px;
+  }
+  .mnote b { color: var(--ink); font-weight: 600; }
+
+  /* ── 入口表 ── */
+  table.entries { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 16px; }
+  table.entries th, table.entries td {
+    padding: 11px 12px; border-bottom: 1px solid #EFEFF2; text-align: left; vertical-align: top;
+  }
+  table.entries th { font-size: 11.5px; color: var(--sub); font-weight: 500; background: #FAFAFB; }
+  table.entries td code {
+    font-family: "SF Mono", Consolas, monospace; font-size: 11.5px;
+    background: #F2F2F5; border-radius: 4px; padding: 1px 5px;
+  }
+  table.entries td.old { color: var(--deny); }
+  table.entries td.new { color: var(--ok); }
+
+  /* ── 代码 ── */
+  .codeblock {
+    margin-top: 18px; background: var(--dark); border-radius: 12px;
+    padding: 18px 20px; overflow-x: auto;
+  }
+  .codeblock pre {
+    font-family: "SF Mono", "Cascadia Mono", Consolas, monospace;
+    font-size: 12.5px; line-height: 1.85; color: #E8E8ED;
+  }
+  .codeblock .c { color: #8E8E93; }
+  .codeblock .k { color: #8AB4F8; }
+  .codeblock .s { color: #B5E0A0; }
+  .codeblock .f { color: #F5D08A; }
+  .codehead {
+    display: flex; align-items: center; gap: 10px;
+    font-size: 12px; color: #A1A1A6; margin-bottom: 12px;
+    font-family: "SF Mono", Consolas, monospace;
+  }
+  .codehead span.dot { width: 7px; height: 7px; border-radius: 50%; background: #4A4A4D; display: inline-block; }
+  .copy {
+    margin-left: auto; border: 1px solid #4A4A4D; background: transparent; color: #C7C7CC;
+    font-family: inherit; font-size: 11.5px; padding: 3px 10px; border-radius: 6px; cursor: pointer;
+  }
+  .copy:hover { color: #fff; border-color: #8E8E93; }
+
+  /* ── 迁移步骤 ── */
+  .steps { counter-reset: s; display: grid; gap: 0; }
+  .step {
+    display: grid; grid-template-columns: 40px 1fr; gap: 14px;
+    padding: 16px 0; border-bottom: 1px solid #EFEFF2;
+  }
+  .step:last-child { border-bottom: 0; }
+  .step .no {
+    counter-increment: s;
+    font-size: 12px; color: var(--sub); padding-top: 2px;
+    font-variant-numeric: tabular-nums;
+  }
+  .step .no::before { content: "0" counter(s); }
+  .step .t { font-size: 14px; font-weight: 600; }
+  .step .d { font-size: 12.5px; color: #3A3A3C; margin-top: 4px; }
+  .step .d code {
+    font-family: "SF Mono", Consolas, monospace; font-size: 11.5px;
+    background: #F2F2F5; border-radius: 4px; padding: 1px 5px;
+  }
+  .sql {
+    margin-top: 10px; background: #F7F7F9; border: 1px solid var(--line);
+    border-radius: 9px; padding: 12px 14px; overflow-x: auto;
+  }
+  .sql pre {
+    font-family: "SF Mono", Consolas, monospace; font-size: 12px;
+    line-height: 1.8; color: #2C2C2E;
+  }
+
+  /* ── 验收 ── */
+  .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 22px; margin-top: 6px; }
+  .checks p { font-size: 13px; color: #3A3A3C; display: grid; grid-template-columns: 18px 1fr; gap: 8px; }
+  .checks .tick { color: var(--ok); font-weight: 600; }
+  .checks p.must .label { color: var(--ink); font-weight: 500; }
+
+  /* ── 前端样稿 ── */
+  .mock { padding: 20px 22px 18px; }
+  .mock-head { display: flex; align-items: flex-start; gap: 16px; margin-bottom: 16px; flex-wrap: wrap; }
+  .mock-title { font-size: 14px; font-weight: 600; }
+  .mock-sub { font-size: 12px; color: var(--sub); margin-top: 3px; }
+  .mock-head .switch { margin-left: auto; }
+
+  table.acc { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  table.acc th {
+    font-size: 11.5px; font-weight: 500; color: var(--sub); text-align: left;
+    padding: 7px 10px; background: #FAFAFB; border-bottom: 1px solid var(--line);
+    white-space: nowrap;
+  }
+  table.acc td { padding: 11px 10px; border-bottom: 1px solid #F1F1F4; vertical-align: middle; white-space: nowrap; }
+  table.acc tr:last-child td { border-bottom: 0; }
+  table.acc .m-td-r { text-align: right; }
+
+  .m-who { display: flex; align-items: center; gap: 9px; }
+  .m-av {
+    width: 26px; height: 26px; border-radius: 50%; background: #EDEDF0;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12px; color: #3A3A3C; flex: none;
+  }
+  .m-who b { font-size: 13px; font-weight: 600; }
+  .m-who .m-sub { display: block; font-size: 11px; color: var(--sub); line-height: 1.4; }
+  .m-mono { font-family: "SF Mono", Consolas, monospace; font-size: 12px; color: #3A3A3C; }
+
+  .tg {
+    display: inline-block; font-size: 11.5px; border-radius: 6px;
+    padding: 2px 8px; border: 1px solid transparent; line-height: 1.5;
+  }
+  .tg-top { background: var(--dark); color: #fff; }
+  .tg-out { border-color: var(--line); color: #3A3A3C; }
+  .tg-pass { background: #EFF7F0; color: var(--ok); }
+  .tg-pend { background: #FFF7E7; color: #8A5A00; }
+
+  .m-ops { display: inline-flex; align-items: center; gap: 6px; }
+  .m-ops[hidden] { display: none; }
+  .btn-plain {
+    font-family: inherit; font-size: 12px; color: var(--ink);
+    background: #fff; border: 1px solid var(--line); border-radius: 7px;
+    padding: 3px 10px; cursor: pointer; transition: border-color .18s, color .18s;
+  }
+  .btn-plain:hover { border-color: var(--ink); }
+  .btn-plain:disabled {
+    color: #C2C2C7; border-color: #EFEFF2; background: #FAFAFB;
+    cursor: not-allowed;
+  }
+  .iconmini {
+    width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center;
+    background: #fff; border: 1px solid var(--line); border-radius: 7px;
+    color: #6E6E73; cursor: pointer; transition: border-color .18s, color .18s;
+  }
+  .iconmini:hover { border-color: var(--ink); color: var(--ink); }
+  .iconmini:disabled { color: #D8D8DD; border-color: #EFEFF2; background: #FAFAFB; cursor: not-allowed; }
+  .m-self { font-size: 11.5px; color: #C2C2C7; }
+  table.acc tr.m-locked td { background: #FCFCFD; }
+
+  .mock-note {
+    margin-top: 14px; font-size: 12.5px; color: var(--sub); line-height: 1.75;
+    background: #F7F7F9; border: 1px solid var(--line); border-radius: 10px; padding: 11px 14px;
+  }
+  .mock-note b { color: var(--ink); font-weight: 600; }
+
+  /* 建号弹窗 */
+  .role-opts { display: grid; gap: 8px; margin-top: 12px; }
+  .ro {
+    display: flex; align-items: center; gap: 9px;
+    border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
+    font-size: 13px; cursor: pointer;
+  }
+  .ro input { accent-color: var(--ink); }
+  .ro.on { border-color: var(--ink); }
+  .ro em { font-style: normal; font-size: 11.5px; color: var(--sub); margin-left: auto; }
+  .ro.is-locked { background: #FAFAFB; color: #C2C2C7; cursor: not-allowed; }
+  .ro.is-locked em { color: #C2C2C7; }
+
+  /* 伙伴端抽屉 */
+  .phone { width: 100%; max-width: 292px; background: #fff; border: 1px solid var(--line); border-radius: 20px; padding: 16px 16px 14px; }
+  .ph-hd { display: flex; align-items: baseline; gap: 8px; }
+  .ph-hd b { font-size: 15px; font-weight: 600; }
+  .ph-hd .tg { margin-left: auto; }
+  .ph-sub { font-size: 11.5px; color: var(--sub); margin-top: 3px; }
+  .ph-task { margin-top: 14px; padding: 11px 12px; background: #F7F7F9; border-radius: 10px; }
+  .ph-task .lab { font-size: 11px; color: var(--sub); display: block; }
+  .ph-task .val { font-family: "SF Mono", Consolas, monospace; font-size: 13px; }
+  .ph-task .note { font-size: 11px; color: var(--sub); display: block; margin-top: 4px; line-height: 1.6; }
+  .drow {
+    text-align: center; font-size: 13px; padding: 12px 0;
+    border-top: 1px solid #F1F1F4; cursor: pointer;
+  }
+  .drow:first-of-type { margin-top: 12px; }
+  .drow:last-of-type { border-bottom: 1px solid #F1F1F4; }
+  .drow.danger { color: var(--deny); }
+  .drow.off { color: #C2C2C7; cursor: not-allowed; }
+  .drow.off.danger { color: #C2C2C7; }
+  .dmain {
+    width: 100%; margin-top: 14px; border: 0; border-radius: 12px;
+    background: var(--accent); color: #fff; font-family: inherit;
+    font-size: 13.5px; padding: 11px 0; cursor: pointer;
+  }
+  .dmain.off { background: #EDEDF0; color: #9A9AA0; cursor: not-allowed; }
+  .ph-hint { font-size: 11px; color: var(--sub); text-align: center; margin-top: 10px; line-height: 1.6; }
+  .denybox { border: 1px solid #EFEFF2; background: #FAFAFB; border-radius: 12px; padding: 14px 15px; }
+  .denybox .dt { font-size: 12.5px; font-weight: 600; }
+  .denybox .dd { font-size: 12px; color: #3A3A3C; line-height: 1.65; margin-top: 4px; }
+  .dchip {
+    margin-top: 10px; font-size: 11.5px; line-height: 1.6; color: #8A4A44;
+    background: #FBF1F0; border: 1px solid #F2DDDA; border-radius: 8px; padding: 8px 10px;
+  }
+  .dchip b { font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace; font-weight: 600; }
+  table.acc tr[hidden] { display: none; }
+
+  /* 按钮规范 */
+  table.rules { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 6px; }
+  table.rules th, table.rules td { padding: 10px 12px; border-bottom: 1px solid #F1F1F4; text-align: left; }
+  table.rules th { font-size: 11.5px; color: var(--sub); font-weight: 500; background: #FAFAFB; }
+  table.rules td:first-child { font-weight: 500; white-space: nowrap; }
+
+  /* ── 待定 ── */
+  .ask { display: grid; gap: 14px; }  .ask .item {
+    display: grid; grid-template-columns: 30px 1fr; gap: 14px;
+    padding-bottom: 14px; border-bottom: 1px solid #EFEFF2;
+  }
+  .ask .item:last-child { border-bottom: 0; padding-bottom: 0; }
+  .ask .q {
+    width: 30px; height: 30px; border-radius: 8px; background: #EDEDF0;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12.5px; font-weight: 600; color: var(--ink);
+  }
+  .ask .t { font-size: 14px; font-weight: 600; }
+  .ask .d { font-size: 12.5px; color: #3A3A3C; margin-top: 4px; }
+  .ask .rec { font-size: 12.5px; color: var(--accent); margin-top: 6px; }
+
+  footer.end {
+    margin-top: 46px; padding-top: 20px; border-top: 1px solid var(--line);
+    display: flex; gap: 20px; align-items: baseline; flex-wrap: wrap;
+    font-size: 12.5px; color: var(--sub);
+  }
+  footer.end b { color: var(--ink); font-weight: 600; }
+
+  @media (max-width: 860px) {
+    h1 { font-size: 28px; }
+    .grid2, .grid3, .checks { grid-template-columns: 1fr; }
+    .topbar nav { display: none; }
+    .shint { display: none; }
+    body { font-size: 15px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="wrap">
+    <div class="brand">菁悠广播站 · 权限方案</div>
+    <nav>
+      <a href="#pain">病根</a>
+      <a href="#model">身份模型</a>
+      <a href="#matrix">权限矩阵</a>
+      <a href="#guard">裁决点</a>
+      <a href="#front">前端样稿</a>
+      <a href="#migrate">迁移</a>
+      <a href="#check">验收</a>
+      <a href="#ask">已定</a>
+    </nav>
+  </div>
+</div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <div class="eyebrow">方案 · v1 · 2026-12-11</div>
+    <h1>超管权限重塑</h1>
+    <p class="lead">
+      把「指导老师」从一句文案，变成数据结构里<b>唯一的一档</b>：超管平级、互不可编辑，
+      只有指导老师能碰超管。角色数值不动，改的是「谁能动谁」这一层。
+    </p>
+    <div class="chips">
+      <span class="chip"><b>+1 列</b> admin.is_root</span>
+      <span class="chip"><b>8 处</b> 写入口接同一个裁决</span>
+      <span class="chip"><b>1 处</b> 列表出口过滤</span>
+      <span class="chip"><b>0 改动</b> role 数值 / token / 路由守卫</span>
+    </div>
+  </header>
+
+  <!-- ============ 01 病根 ============ -->
+  <section id="pain">
+    <div class="pain">
+      <h2>先说病根：指导老师现在不存在</h2>
+      <div class="psub">不是权限不够，是这个人没有数据身份</div>
+      <ol>
+        <li>
+          <div class="idx">1</div>
+          <div>
+            <div class="t">「teacher」只是一个普通超管</div>
+            <div class="d">
+              <code>admin</code> 表只有 <code>role</code>（0 超管 / 1 社干 / 2 站员）。
+              <code>user.kind='teacher'</code> 要等他<b>首次登录</b>才惰性补建 —— 在此之前，
+              连“这是老师”的线索都查不到。
+            </div>
+          </div>
+        </li>
+        <li>
+          <div class="idx">2</div>
+          <div>
+            <div class="t">超管可以互删，只拦了数量</div>
+            <div class="d">
+              现在只有两条保护：不能删自己、至少剩一个超管。至于「删的是谁」不管 ——
+              只要还有第二个超管，A 就能删掉 B，也能删掉指导老师。
+              而且删完，他那枚 7 天 token 到过期前都还能用。
+            </div>
+          </div>
+        </li>
+        <li>
+          <div class="idx">3</div>
+          <div>
+            <div class="t">“能改账号”的地方有 8 个</div>
+            <div class="d">
+              直连 4 个函数、云端 4 个函数，分布在两个通道三份文件里。
+              任何一处漏判，规则就等于没做 —— 这是本次最容易翻车的地方。
+            </div>
+          </div>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- ============ 02 身份模型 ============ -->
+  <section id="model">
+    <div class="shead">
+      <span class="num">02</span>
+      <h2>身份模型：加一层，不改数值</h2>
+      <span class="shint">给 admin 加一列 is_root</span>
+    </div>
+
+    <div class="grid3">
+      <div class="card tier root">
+        <div class="badge">最高 · 唯一</div>
+        <h3>指导老师</h3>
+        <div class="who">is_root = 1（全库只有一行）</div>
+        <p>唯一能编辑超管的人。自己也不能被任何人编辑：角色、状态、删除全部锁死。</p>
+        <div class="field">必然满足 <b>role = 0</b> · <b>status = 1</b></div>
+      </div>
+      <div class="card tier">
+        <div class="badge">第二档 · 平级</div>
+        <h3>超管</h3>
+        <div class="who">role = 0，is_root = 0</div>
+        <p>能管社干和站员，能管业务；管不了任何同级，也管不了指导老师 —— 列表里根本看不到他。</p>
+        <div class="field">对同 role=0 的行，<b>全部按钮禁用</b></div>
+      </div>
+      <div class="card tier">
+        <div class="badge">第三档</div>
+        <h3>社干 / 站员</h3>
+        <div class="who">role = 1 / 2</div>
+        <p>原本就进不了账号管理页，本次不动。超管与指导老师都能管他们。</p>
+        <div class="field">权限边界见 <b>docs/admin-permissions.md</b></div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <div class="invariants">
+        <p>有且仅有一行 <code class="inline">is_root = 1</code>，由启动自检保证；多一行或零行都会打警告，不静默。</p>
+        <p><code class="inline">is_root</code> <b>没有任何接口可写</b>：只能迁移或运维脚本设置，杜绝“超管给自己提权”。</p>
+        <p><code class="inline">role</code> 数值不动 —— 三端 token、45 个 handler、前端路由守卫全都不用改。</p>
+        <p>非 root 的账号列表<b>不返回</b> <code class="inline">is_root</code> 行；拿 id 直调查询 / 编辑 / 删除一律 40301，不靠前端藏。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 03 权限矩阵 ============ -->
+  <section id="matrix">
+    <div class="shead">
+      <span class="num">03</span>
+      <h2>权限矩阵</h2>
+      <span class="shint">行 = 要做的事，列 = 谁在做</span>
+    </div>
+
+    <div class="switch" id="mxSwitch">
+      <button class="on" data-view="now">现状</button>
+      <button data-view="after">方案后</button>
+    </div>
+
+    <!-- 现状 -->
+    <div class="tablewrap" id="viewNow">
+      <table class="mx">
+        <thead>
+          <tr>
+            <th class="actor">动作</th>
+            <th>指导老师</th>
+            <th>超管</th>
+            <th>社干</th>
+            <th>站员</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>编辑超管的昵称 / 角色 / 状态</td><td class="act y">✓ 允许</td><td class="act y">✓ 允许</td><td class="act n">✕ 拒绝</td><td class="act n">✕ 拒绝</td></tr>
+          <tr><td>删除超管</td><td class="act y">✓ 允许</td><td class="act y">✓ 允许</td><td class="act n">✕ 拒绝</td><td class="act n">✕ 拒绝</td></tr>
+          <tr><td>重置超管密码</td><td class="act y">✓ 允许</td><td class="act y">✓ 批量重置</td><td class="act n">✕ 拒绝</td><td class="act n">✕ 拒绝</td></tr>
+          <tr><td>把某人提升为超管</td><td class="act y">✓ 允许</td><td class="act y">✓ 允许</td><td class="act n">✕ 拒绝</td><td class="act n">✕ 拒绝</td></tr>
+          <tr><td>编辑 / 停用 / 删除指导老师</td><td class="act y">✓ 允许</td><td class="act y">✓ 允许</td><td class="act n">✕ 拒绝</td><td class="act n">✕ 拒绝</td></tr>
+          <tr><td>在账号列表里看到指导老师这一行</td><td class="act y">✓ 自己</td><td class="act y">✓ 能看见</td><td class="act d">—</td><td class="act d">—</td></tr>
+          <tr><td>管理社干 / 站员</td><td class="act y">✓ 允许</td><td class="act y">✓ 允许</td><td class="act d">—</td><td class="act d">—</td></tr>
+          <tr><td>改自己的昵称 / 密码</td><td class="act y">✓ 允许</td><td class="act y">✓ 允许</td><td class="act d">—</td><td class="act d">—</td></tr>
+          <tr><td>改自己的角色 / 停用自己</td><td class="act y">✓ 允许</td><td class="act y">✓ 允许</td><td class="act d">—</td><td class="act d">—</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- 方案后 -->
+    <div class="tablewrap" id="viewAfter" style="display:none">
+      <table class="mx">
+        <thead>
+          <tr>
+            <th class="actor">动作</th>
+            <th class="rootcol">指导老师</th>
+            <th>超管</th>
+            <th>社干</th>
+            <th>站员</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>编辑超管的昵称 / 角色 / 状态</td><td class="act y">✓ 允许</td><td class="act n">✕ 拒绝</td><td class="act n">✕ 拒绝</td><td class="act n">✕ 拒绝</td></tr>
+          <tr><td>删除超管</td><td class="act y">✓ 允许</td><td class="act n">✕ 拒绝</td><td class="act n">✕ 拒绝</td><td class="act n">✕ 拒绝</td></tr>
+          <tr><td>重置超管密码</td><td class="act y">✓ 允许</td><td class="act n">✕ 拒绝</td><td class="act n">✕ 拒绝</td><td class="act n">✕ 拒绝</td></tr>
+          <tr><td>把某人提升为超管</td><td class="act y">✓ 允许</td><td class="act n">✕ 拒绝</td><td class="act n">✕ 拒绝</td><td class="act n">✕ 拒绝</td></tr>
+          <tr><td>编辑 / 停用 / 删除指导老师</td><td class="act n">✕ 自己也不行</td><td class="act n">✕ 拒绝</td><td class="act n">✕ 拒绝</td><td class="act n">✕ 拒绝</td></tr>
+          <tr><td>在账号列表里看到指导老师这一行</td><td class="act y">✓ 自己</td><td class="act n">✕ 不返回</td><td class="act d">—</td><td class="act d">—</td></tr>
+          <tr><td>管理社干 / 站员</td><td class="act y">✓ 允许</td><td class="act y">✓ 允许</td><td class="act d">—</td><td class="act d">—</td></tr>
+          <tr><td>改自己的昵称 / 密码</td><td class="act y">✓ 允许</td><td class="act y">✓ 允许</td><td class="act d">—</td><td class="act d">—</td></tr>
+          <tr><td>改自己的角色 / 停用自己</td><td class="act n">✕ 拒绝</td><td class="act n">✕ 拒绝</td><td class="act d">—</td><td class="act d">—</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="mnote" id="mxNote">
+      <b>现状里「指导老师」这一列和「超管」逐格相同</b> —— 他不是更高一档，只是账号名叫 teacher。
+      唯一的例外是「不能删自己、至少留一个超管」，但它只保数量、保不了「删的是谁」。点上面「方案后」看要变成什么样。
+    </div>
+  </section>
+
+  <!-- ============ 04 裁决点 ============ -->
+  <section id="guard">
+    <div class="shead">
+      <span class="num">04</span>
+      <h2>一个裁决点，接住 8 个写入口</h2>
+      <span class="shint">直连 / 云端各一份，逐字同口径</span>
+    </div>
+
+    <div class="card">
+      <table class="entries">
+        <thead>
+          <tr>
+            <th style="width:64px">通道</th>
+            <th>文件 · 函数</th>
+            <th style="width:33%">现在的口子</th>
+            <th style="width:33%">改后</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>直连</td>
+            <td><code>src/controllers/admin/adminController.js</code><br><code>create</code> / <code>update</code> / <code>remove</code></td>
+            <td class="old">任何超管都能把别人改成超管、删超管</td>
+            <td class="new">+ <code>assertCanManage</code> / <code>assertCanGrantSuper</code></td>
+          </tr>
+          <tr>
+            <td>直连</td>
+            <td><code>src/controllers/admin/adminController.js</code><br><code>resetPasswordBatch</code></td>
+            <td class="old">一次重置所有人，含指导老师</td>
+            <td class="new">排除 <code>is_root</code> 与 <code>role=0</code></td>
+          </tr>
+          <tr>
+            <td>云端</td>
+            <td><code>cloud/.../handlers/admin/adminMgr.js</code><br><code>create</code> / <code>update</code> / <code>remove</code></td>
+            <td class="old">同上（云端才是线上真正跑的那份）</td>
+            <td class="new">同一个 guard，判完才落库</td>
+          </tr>
+          <tr>
+            <td>云端</td>
+            <td><code>cloud/.../handlers/admin/adminMgr.js</code><br><code>resetPasswordBatch</code></td>
+            <td class="old">同上</td>
+            <td class="new">同上</td>
+          </tr>
+          <tr>
+            <td>云端</td>
+            <td><code>cloud/.../handlers/partner/accounts.js</code><br><code>importAccounts</code></td>
+            <td class="old">可批量建 <code>role=0</code> 超管</td>
+            <td class="new"><code>role=0</code> 仅指导老师可建</td>
+          </tr>
+          <tr>
+            <td>前端</td>
+            <td><code>admin-web/src/views/Account.vue</code></td>
+            <td class="old">所有行按钮全亮，点了才报错</td>
+            <td class="new">非 root 时不渲染 <code>is_root</code> 行；其余 <code>role=0</code> 行置灰</td>
+          </tr>
+          <tr>
+            <td>前端</td>
+            <td><code>miniprogram/pages-partner/accounts</code></td>
+            <td class="old">抽屉里停用 / 删除全亮</td>
+            <td class="new">指导老师整行不渲染；超管之间按 <code>canManageSuper</code> 置灰</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="codeblock">
+        <div class="codehead">
+          <span class="dot"></span>
+          services/adminGuard.js · 直连与云端各一份
+          <button class="copy" id="copyBtn">复制</button>
+        </div>
+<pre id="code"><span class="c">// 列表出口：非 root 拿不到 is_root 那一行（过滤在服务端，不是前端藏）</span>
+<span class="k">function</span> <span class="f">filterVisible</span>(actor, rows) {
+  <span class="k">if</span> (isRoot(actor)) <span class="k">return</span> rows;
+  <span class="k">return</span> rows.filter(<span class="k">function</span> (r) {
+    <span class="k">return</span> Number(r.is_root) !== 1;
+  });
+}
+
+<span class="c">// 目标行 is_root=1 → 谁都不能动（连自己）</span>
+<span class="c">// 目标是超管、操作者不是 root → 拒</span>
+<span class="c">// 动自己（改角色/停用/删除）→ 拒</span>
+<span class="k">function</span> <span class="f">assertCanManage</span>(actor, target, action) {
+  <span class="k">if</span> (Number(target.is_root) === 1) {
+    <span class="k">throw</span> deny(<span class="s">'指导老师账号不可被管理'</span>);
+  }
+  <span class="k">if</span> (Number(target.role) === 0 &amp;&amp; !isRoot(actor)) {
+    <span class="k">throw</span> deny(<span class="s">'超管之间不能互相管理，请联系指导老师'</span>);
+  }
+  <span class="k">if</span> (Number(target.id) === Number(actor.id)
+      &amp;&amp; (action === <span class="s">'update'</span> || action === <span class="s">'delete'</span>)) {
+    <span class="k">throw</span> deny(<span class="s">'不能停用 / 降级 / 删除自己'</span>);
+  }
+}
+
+<span class="k">function</span> <span class="f">assertCanGrantSuper</span>(actor) {
+  <span class="k">if</span> (!isRoot(actor)) <span class="k">throw</span> deny(<span class="s">'只有指导老师能调整超管'</span>);
+}</pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 05 前端 ============ -->
+  <section id="front">
+    <div class="shead">
+      <span class="num">05</span>
+      <h2>前端：按钮长什么样</h2>
+      <span class="shint">指导老师整行不画，超管之间才谈置灰</span>
+    </div>
+
+    <!-- ── 样稿 A：账号列表操作列 ── -->
+    <div class="card mock">
+      <div class="mock-head">
+        <div>
+          <div class="mock-title">账号管理 · 操作列</div>
+          <div class="mock-sub">同一张表，切一下视角看两种人眼里的差别</div>
+        </div>
+        <div class="switch" id="roleSwitch">
+          <button class="on" data-role="root">以指导老师登录</button>
+          <button data-role="super">以超管登录</button>
+        </div>
+      </div>
+
+      <table class="acc" id="accTable">
+        <thead>
+          <tr>
+            <th style="width:26%">成员</th>
+            <th style="width:18%">用户名</th>
+            <th style="width:16%">角色</th>
+            <th style="width:14%">状态</th>
+            <th class="m-td-r">操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr data-key="root" data-role="0">
+            <td>
+              <div class="m-who"><span class="m-av">王</span><div><b>王老师</b><span class="m-sub">指导老师</span></div></div>
+            </td>
+            <td class="m-mono">teacher</td>
+            <td><span class="tg tg-top">指导老师</span></td>
+            <td><span class="tg tg-pass">正常</span></td>
+            <td class="m-td-r">
+              <span class="m-self" hidden>本人</span>
+              <div class="m-ops">
+                <button class="btn-plain">编辑</button>
+                <button class="btn-plain">停用</button>
+                <button class="iconmini" aria-label="删除">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14"></path><path d="M9.4 7V4.8h5.2V7"></path><path d="M6.6 7l1 12.4h8.8L17.4 7"></path></svg>
+                </button>
+              </div>
+            </td>
+          </tr>
+          <tr data-key="super" data-role="0">
+            <td>
+              <div class="m-who"><span class="m-av">李</span><div><b>李超管</b><span class="m-sub">高二 · 3 班</span></div></div>
+            </td>
+            <td class="m-mono">20230114</td>
+            <td><span class="tg tg-top">超级管理员</span></td>
+            <td><span class="tg tg-pass">正常</span></td>
+            <td class="m-td-r">
+              <span class="m-self" hidden>本人</span>
+              <div class="m-ops">
+                <button class="btn-plain">编辑</button>
+                <button class="btn-plain">停用</button>
+                <button class="iconmini" aria-label="删除">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14"></path><path d="M9.4 7V4.8h5.2V7"></path><path d="M6.6 7l1 12.4h8.8L17.4 7"></path></svg>
+                </button>
+              </div>
+            </td>
+          </tr>
+          <tr data-key="cadre" data-role="1">
+            <td>
+              <div class="m-who"><span class="m-av">陈</span><div><b>陈社干</b><span class="m-sub">播音部</span></div></div>
+            </td>
+            <td class="m-mono">20230208</td>
+            <td><span class="tg tg-out">社干</span></td>
+            <td><span class="tg tg-pass">正常</span></td>
+            <td class="m-td-r">
+              <span class="m-self" hidden>本人</span>
+              <div class="m-ops">
+                <button class="btn-plain">编辑</button>
+                <button class="btn-plain">停用</button>
+                <button class="iconmini" aria-label="删除">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14"></path><path d="M9.4 7V4.8h5.2V7"></path><path d="M6.6 7l1 12.4h8.8L17.4 7"></path></svg>
+                </button>
+              </div>
+            </td>
+          </tr>
+          <tr data-key="staff" data-role="2">
+            <td>
+              <div class="m-who"><span class="m-av">周</span><div><b>周站员</b><span class="m-sub">编辑部</span></div></div>
+            </td>
+            <td class="m-mono">20240311</td>
+            <td><span class="tg tg-out">站员</span></td>
+            <td><span class="tg tg-pend">待激活</span></td>
+            <td class="m-td-r">
+              <span class="m-self" hidden>本人</span>
+              <div class="m-ops">
+                <button class="btn-plain">编辑</button>
+                <button class="btn-plain">停用</button>
+                <button class="iconmini" aria-label="删除">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14"></path><path d="M9.4 7V4.8h5.2V7"></path><path d="M6.6 7l1 12.4h8.8L17.4 7"></path></svg>
+                </button>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="mock-note" id="roleNote">
+        <b>指导老师视角</b>：超管的编辑 / 停用 / 删除全部可用；他自己那行显示「本人」，不出现按钮。
+      </div>
+    </div>
+
+    <!-- ── 样稿 B + C ── -->
+    <div class="grid2" style="margin-top:16px">
+      <div class="card mock">
+        <div class="mock-title">新增账号 · 选身份</div>
+        <div class="mock-sub">同一弹窗，两种登录态</div>
+        <div class="role-opts" style="margin-top:14px">
+          <label class="ro on"><input type="radio" name="a" checked> 超管 <em>可选</em></label>
+          <label class="ro"><input type="radio" name="a"> 社干</label>
+          <label class="ro"><input type="radio" name="a"> 站员</label>
+        </div>
+        <div class="mock-note">指导老师登录：三档都能选，超管这一档只有他能授。</div>
+
+        <div class="role-opts" style="margin-top:22px">
+          <label class="ro on"><input type="radio" name="b" checked> 社干</label>
+          <label class="ro"><input type="radio" name="b"> 站员</label>
+        </div>
+        <div class="mock-note">超管登录：这一档<b>不出现</b>，弹窗里只有社干、站员。少画一行，也少一次「为什么点不动」的疑问；真去建 <code class="inline">role=0</code> 是 40301。</div>
+      </div>
+
+      <div class="card mock">
+        <div class="mock-title">伙伴端 · 单账号抽屉</div>
+        <div class="mock-sub">指导老师整行不渲染；超管之间才谈得上置灰</div>
+
+        <div class="grid2" style="margin-top:14px; gap:14px; align-items:start">
+          <div class="phone">
+            <div class="ph-hd"><b>陈社干</b><span class="tg tg-pass">已激活</span></div>
+            <div class="ph-sub">20230208 · 社干 · 播音部</div>
+            <div class="ph-task">
+              <span class="lab">当前密码</span>
+              <span class="val">已由本人设置</span>
+              <span class="note">要发密码就重置一份新的。</span>
+            </div>
+            <div class="drow">停用账号</div>
+            <div class="drow danger">删除账号</div>
+            <button class="dmain">重置并复制新密码</button>
+          </div>
+
+          <div class="denybox">
+            <div class="dt">超管账号 · 在伙伴端</div>
+            <div class="dd">整行不渲染，抽屉根本打不开 —— 所以这边没有「灰按钮」的样稿：看不到，就没有可点的东西。</div>
+            <div class="dchip"><b>40301</b> 超管之间不能互相管理，请联系指导老师</div>
+            <div class="dd" style="margin-top:10px;color:#6E6E73">真有人拿 id 直调接口，看到的就是这行字。前端不自己编话。</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── 按钮规范 ── -->
+    <div class="card" style="margin-top:16px">
+      <div class="mock-title" style="margin-bottom:2px">按钮状态规范</div>
+      <div class="mock-sub" style="margin-bottom:8px">落实时照这张表写 CSS，不用再自由发挥</div>
+      <table class="rules">
+        <thead>
+          <tr><th style="width:14%">状态</th><th style="width:46%">视觉</th><th>行为</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>默认</td><td>白底 · 1px <code class="inline">#E5E5EA</code> 描边 · 12px 墨字</td><td>沿用现有 <code class="inline">btn-plain</code>，不改</td></tr>
+          <tr><td>悬停</td><td>描边转 <code class="inline">#1D1D1F</code></td><td>不做位移、不加阴影（设计系统硬规则）</td></tr>
+          <tr><td>禁用</td><td>文字 <code class="inline">#C2C2C7</code> · 描边 <code class="inline">#EFEFF2</code> · 底 <code class="inline">#FAFAFB</code></td><td>不可点；<code class="inline">title</code> 说明原因，抬手就能看到</td></tr>
+          <tr><td>危险</td><td>垃圾桶图标，悬停转墨色</td><td>仍走二次确认弹窗，不因置灰而省略</td></tr>
+          <tr><td>被绕过</td><td>—</td><td>后端回 40301，直接 toast 原文案，前端不自己编话</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="mnote" style="margin-top:14px">
+      <b>能藏的藏掉，藏不掉的才置灰。</b>指导老师整行由服务端过滤；超管之间仍要同屏共事，所以留行、只灰按钮。
+      灰按钮只是提前告知，真绕过去接口还是 40301 —— 两处必须共用同一句文案，否则同一次拒绝会出现两种说法。
+    </div>
+  </section>
+
+  <!-- ============ 06 迁移 ============ -->
+  <section id="migrate">
+    <div class="shead">
+      <span class="num">06</span>
+      <h2>迁移与兜底</h2>
+      <span class="shint">先补列，再回填，最后上自检</span>
+    </div>
+
+    <div class="card">
+      <div class="steps">
+        <div class="step">
+          <div class="no"></div>
+          <div>
+            <div class="t">补列</div>
+            <div class="d">MySQL 加列，同步进 <code>schema.sql</code>；<code>db-repair.js</code> 负责在已存在的库上自动补齐。</div>
+            <div class="sql"><pre>ALTER TABLE admin
+  ADD COLUMN is_root TINYINT(1) NOT NULL DEFAULT 0;</pre></div>
+          </div>
+        </div>
+        <div class="step">
+          <div class="no"></div>
+          <div>
+            <div class="t">回填唯一的那一行</div>
+            <div class="d">按部署配置的账号名找；找不到就取 id 最小的 <code>role=0</code>。云库用一次性脚本走同一规则。</div>
+            <div class="sql"><pre>UPDATE admin SET is_root = 1
+ WHERE username = 'teacher'
+ ORDER BY id LIMIT 1;</pre></div>
+          </div>
+        </div>
+        <div class="step">
+          <div class="no"></div>
+          <div>
+            <div class="t">列表出口过滤 filterVisible()</div>
+            <div class="d">「隐藏」必须发生在服务端：非 root 调账号列表时直接不返回 <code>is_root</code> 那一行。放前端藏，翻页数、总数、导出的口径立刻就分叉。</div>
+            <div class="sql"><pre>rows = isRoot(actor) ? rows
+     : rows.filter(r =&gt; Number(r.is_root) !== 1);</pre></div>
+          </div>
+        </div>
+        <div class="step">
+          <div class="no"></div>
+          <div>
+            <div class="t">启动自检 assertSingleRoot()</div>
+            <div class="d">零个 → 提最小 id 的 role=0 并打 warn；多于一个 → 只留最小 id，其余清零并打 warn。<b>不静默</b>，日志里必须能看见发生了什么。</div>
+          </div>
+        </div>
+        <div class="step">
+          <div class="no"></div>
+          <div>
+            <div class="t">保底脚本 scripts/admin-root.js</div>
+            <div class="d">离线重置指导老师密码、修复误停用。没有这个，老师把密码忘干净那天，全站就没人能进系统管理 —— 这是这类设计唯一的死门。</div>
+          </div>
+        </div>
+        <div class="step">
+          <div class="no"></div>
+          <div>
+            <div class="t">回滚只删代码，不删列</div>
+            <div class="d">新列带默认值 0，旧代码不认识它也不会报错。真出问题，回退代码即可，数据不用动、不用再跑一次迁移。</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 07 验收 ============ -->
+  <section id="check">
+    <div class="shead">
+      <span class="num">07</span>
+      <h2>验收清单</h2>
+      <span class="shint">每条都写成断言，直连与云端各跑一遍</span>
+    </div>
+
+    <div class="card">
+      <div class="checks">
+        <p class="must"><span class="tick">✓</span><span class="label">指导老师删超管 → 成功</span></p>
+        <p class="must"><span class="tick">✓</span><span class="label">超管删指导老师 → 40301</span></p>
+        <p class="must"><span class="tick">✓</span><span class="label">超管调账号列表 → 返回里没有指导老师那一行，总数也少 1</span></p>
+        <p class="must"><span class="tick">✓</span><span class="label">超管拿 id 直查 / 改 / 删指导老师 → 40301</span></p>
+        <p><span class="tick">✓</span><span>超管删 / 停用 / 降级另一个超管 → 40301</span></p>
+        <p><span class="tick">✓</span><span>超管重置另一个超管密码 → 40301</span></p>
+        <p><span class="tick">✓</span><span>超管把别人提升为超管 → 40301</span></p>
+        <p><span class="tick">✓</span><span>指导老师把别人提升为超管 → 成功</span></p>
+        <p><span class="tick">✓</span><span>指导老师改自己昵称 / 密码 → 成功；改角色 / 停用 / 删除自己 → 全拒</span></p>
+        <p><span class="tick">✓</span><span>任何路径都删不掉、降不了唯一 root</span></p>
+        <p><span class="tick">✓</span><span>存量 teacher 迁移后 <code class="inline">isRoot=true</code>，/admin/profile 能读到</span></p>
+        <p><span class="tick">✓</span><span>直连通道与云函数通道逐条结果一致</span></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 08 已定 ============ -->
+  <section id="ask">
+    <div class="shead">
+      <span class="num">08</span>
+      <h2>三个点已定</h2>
+      <span class="shint">2026-12-13 拍板，方案按这个收口</span>
+    </div>
+
+    <div class="card">
+      <div class="ask">
+        <div class="item">
+          <div class="q">1</div>
+          <div>
+            <div class="t">指导老师固定唯一，不做转让</div>
+            <div class="d">库里只有一行 <code class="inline">is_root=1</code>，不提供「转让 / 新增第二位 root」的接口。要换人只能跑 <code class="inline">scripts/admin-root.js</code> 改库 —— 转让会立刻引出两个 root 互锁的边界。</div>
+            <div class="rec">落地：assertSingleRoot() 保证恰好一个；多了只留最小 id，少了提最小 id 的 role=0，都打 warn</div>
+          </div>
+        </div>
+        <div class="item">
+          <div class="q">2</div>
+          <div>
+            <div class="t">超管看指导老师：直接隐藏</div>
+            <div class="d">列表接口出口过滤，非 root 的返回里没有那一行；拿 id 直调查询 / 编辑 / 删除 / 重置，一律 40301。前端连灰按钮都不画。</div>
+            <div class="rec">落地：filterVisible() + assertCanManage() 两道，前端只是不渲染</div>
+          </div>
+        </div>
+        <div class="item">
+          <div class="q">3</div>
+          <div>
+            <div class="t">指导老师只留昵称、密码两个口子</div>
+            <div class="d">角色 / 状态 / 删除永久锁死，连他自己也不行；昵称走账号页「编辑」，密码走自助改密或 admin-root.js 兜底。</div>
+            <div class="rec">落地：update 只对 root 放行 nickname，其余字段对 root 一律 40301</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="mnote" style="margin-top:16px">
+        <b>下一步就是动手。</b>1 列 + 1 个 guard（直连 / 云端各一份）+ 8 个写入口接判断 + 1 处列表出口过滤 + 2 个前端少画一行，
+        一次提交做完，附 12 条断言，两条通道各跑一遍。
+      </div>
+    </div>
+  </section>
+
+  <footer class="end">
+    <span>改动量：<b>1 列</b> · <b>1 个 guard × 2 份</b> · <b>8 个写入口</b> · <b>1 处列表过滤</b> · <b>2 个前端</b> · <b>1 条迁移</b></span>
+    <span>一次提交可完成，附 12 条断言</span>
+  </footer>
+
+</div>
+
+<script>
+  // ── 矩阵切换：现状 / 方案后 ──
+  (function () {
+    var sw = document.getElementById('mxSwitch');
+    var now = document.getElementById('viewNow');
+    var after = document.getElementById('viewAfter');
+    var note = document.getElementById('mxNote');
+    if (!sw || !now || !after || !note) return;
+
+    var notes = {
+      now: '<b>现状里「指导老师」这一列和「超管」逐格相同</b> —— 他不是更高一档，只是账号名叫 teacher。唯一的例外是「不能删自己、至少留一个超管」，但它只保数量、保不了「删的是谁」。',
+      after: '<b>方案后，指导老师是唯一能碰超管的人</b>：超管对超管、对指导老师一律 40301；指导老师自己也改不了自己的角色与状态。指导老师那一行<b>压根不会返给超管</b> —— 过滤在列表接口出口，不是前端藏起来。'
+    };
+
+    sw.addEventListener('click', function (e) {
+      var btn = e.target.closest('button[data-view]');
+      if (!btn) return;
+
+      var view = btn.getAttribute('data-view');
+      Array.prototype.forEach.call(sw.querySelectorAll('button'), function (b) {
+        b.classList.toggle('on', b === btn);
+      });
+
+      var showAfter = view === 'after';
+      now.style.display = showAfter ? 'none' : '';
+      after.style.display = showAfter ? '' : 'none';
+      note.innerHTML = notes[view];
+    });
+  })();
+
+  // ── 账号列表：切「指导老师 / 超管」视角 ──
+  (function () {
+    var sw = document.getElementById('roleSwitch');
+    var table = document.getElementById('accTable');
+    var note = document.getElementById('roleNote');
+    if (!sw || !table || !note) return;
+
+    var rows = Array.prototype.slice.call(table.querySelectorAll('tbody tr'));
+    var notes = {
+      root: '<b>指导老师视角</b>：超管的编辑 / 停用 / 删除全部可用；他自己那行显示「本人」，不出现按钮。',
+      super: '<b>超管视角</b>：指导老师那行<b>直接不出现</b> —— 列表接口就不返回它；直接拿 id 调接口是 40301。社干、站员照常可管，同级其他超管可见但按钮置灰。'
+    };
+
+    function render(view) {
+      rows.forEach(function (tr) {
+        var role = Number(tr.getAttribute('data-role'));
+        var key = tr.getAttribute('data-key');
+        var self = view === 'root' ? key === 'root' : key === 'super';
+        var vanish = view === 'super' && key === 'root';
+        var locked = view === 'super' && role === 0 && !self;
+
+        tr.hidden = vanish;
+
+        var selfTag = tr.querySelector('.m-self');
+        var ops = tr.querySelector('.m-ops');
+        if (selfTag) selfTag.hidden = !self;
+        if (ops) {
+          ops.hidden = self;
+          if (!vanish) {
+            Array.prototype.forEach.call(ops.querySelectorAll('button'), function (b) {
+              b.disabled = locked;
+              b.title = locked ? '超管之间不能互相管理，请联系指导老师' : '';
+            });
+          }
+        }
+        tr.classList.toggle('m-locked', locked);
+      });
+      note.innerHTML = notes[view];
+    }
+
+    sw.addEventListener('click', function (e) {
+      var btn = e.target.closest('button[data-role]');
+      if (!btn) return;
+      Array.prototype.forEach.call(sw.querySelectorAll('button'), function (b) {
+        b.classList.toggle('on', b === btn);
+      });
+      render(btn.getAttribute('data-role'));
+    });
+
+    render('root');
+  })();
+
+  // ── 复制代码 ──
+  (function () {
+    var btn = document.getElementById('copyBtn');
+    var code = document.getElementById('code');
+    if (!btn || !code) return;
+
+    btn.addEventListener('click', function () {
+      var text = code.innerText;
+      var done = function () {
+        var old = btn.textContent;
+        btn.textContent = '已复制';
+        setTimeout(function () { btn.textContent = old; }, 1400);
+      };
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done, fallback);
+      } else {
+        fallback();
+      }
+
+      function fallback() {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); done(); } catch (err) { /* 静默失败 */ }
+        document.body.removeChild(ta);
+      }
+    });
+  })();
+</script>
+
+</body>
+</html>

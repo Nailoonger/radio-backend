@@ -57,11 +57,11 @@
           <template #default="{ row }"><span class="mono">{{ row.username }}</span></template>
         </el-table-column>
 
-        <!-- 角色：超管墨黑胶囊 / 普管白底描边（绝不用第二种彩色） -->
+        <!-- 角色：指导老师 / 超管墨黑胶囊 / 普管白底描边（绝不用第二种彩色） -->
         <el-table-column label="角色" width="140">
           <template #default="{ row }">
             <span class="tag" :class="row.role === 0 ? 'tag-top' : 'tag-outline'">
-              {{ roleLabel(row.role) }}
+              {{ roleLabel(row) }}
             </span>
           </template>
         </el-table-column>
@@ -92,6 +92,15 @@
             <div v-if="isSelf(row)" class="op-cell">
               <span class="micro op-self">本人</span>
             </div>
+            <!-- 超管之间互不可编辑（2026-12-13）：同级超管的按钮全部置灰，
+                 悬停说明原因。指导老师那一行不会返给超管（后端列表出口已过滤）。 -->
+            <div v-else-if="!canManage(row)" class="op-cell">
+              <button class="btn-plain" disabled title="超管之间不能互相管理，请联系指导老师">编辑</button>
+              <button class="btn-plain" disabled title="超管之间不能互相管理，请联系指导老师">停用</button>
+              <button class="iconmini" disabled title="超管之间不能互相管理，请联系指导老师">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14"></path><path d="M9.4 7V4.8h5.2V7"></path><path d="M6.6 7l1 12.4h8.8L17.4 7"></path></svg>
+              </button>
+            </div>
             <div v-else class="op-cell">
               <button class="btn-plain" @click="openEdit(row)">编辑</button>
               <button class="btn-plain" v-if="row.status === 1" @click="toggleStatus(row, 0)">停用</button>
@@ -118,7 +127,9 @@
       <div class="micro explain-body">
         超级管理员可见「系统管理」整组菜单（学生账号、风采展示、模块开关、账号管理、系统设置）；<br>
         社干仅可见「内容运营」组（数据概览、投稿审核、栏目管理、公告管理、留言审核）。<br>
-        超管账号有自保护逻辑——<b>不能删除自己</b>，系统也会确保至少保留一位超管。
+        超管账号有自保护逻辑——<b>不能删除自己</b>，系统也会确保至少保留一位超管。<br>
+        <b>指导老师</b>是唯一能授予 / 停用 / 删除超管的人（2026-12-13）：超管之间互不可编辑，
+        也看不到指导老师这一行；指导老师自己的角色 / 状态永久锁定，只能改昵称与密码。
       </div>
     </div>
 
@@ -168,7 +179,8 @@
         <el-radio-group v-model="memberRole">
           <el-radio :value="2">站员</el-radio>
           <el-radio :value="1">社干</el-radio>
-          <el-radio :value="0">超级管理员</el-radio>
+          <!-- 超管这一档只有指导老师能授予（2026-12-13）：非指导老师直接不画 -->
+          <el-radio v-if="auth.isRoot" :value="0">超级管理员</el-radio>
         </el-radio-group>
         <div class="micro pm-role-hint">{{ ROLE_HINT[memberRole] }}</div>
       </div>
@@ -240,7 +252,8 @@
         <!-- v8 屏 21：本人不能改自己的角色 / 状态（自保护） -->
         <el-form-item label="角色">
           <el-radio-group v-model="form.role" :disabled="isSelfEdit">
-            <el-radio :value="0">超级管理员</el-radio>
+            <!-- 只有指导老师能把人升成超管；非指导老师看不到这一档 -->
+            <el-radio v-if="auth.isRoot || Number(form.role) === 0" :value="0">超级管理员</el-radio>
             <el-radio :value="1">社干</el-radio>
             <el-radio :value="2">站员</el-radio>
           </el-radio-group>
@@ -289,10 +302,14 @@ const filter = reactive({ role: 'all' });   // 全部 / super / normal
 
 /** 服务端 keyword 命中；role 在前端做二次过滤（避免每次切角色都打接口） */
 const filteredRows = computed(() => {
-  if (filter.role === 'all') return rows.value;
+  // 指导老师那一行只给指导老师看（后端列表出口已过滤，这里兜住旧接口/缓存）
+  const base = auth.isRoot
+    ? rows.value
+    : rows.value.filter((r) => Number(r.isRoot) !== 1);
+  if (filter.role === 'all') return base;
   // 2026-10-29：站员（role=2）进 admin 表后，这里是三档而不是两档
   const want = filter.role === 'super' ? 0 : (filter.role === 'normal' ? 1 : 2);
-  return rows.value.filter((r) => r.role === want);
+  return base.filter((r) => r.role === want);
 });
 
 /* ── 角色分段 + 计数 ── */
@@ -314,7 +331,13 @@ const roleSegs = computed(() => [
 function setRole(v) { filter.role = v; }
 
 const ROLE_LABEL = { 0: '超级管理员', 1: '社干', 2: '站员' };
-function roleLabel(r) { return ROLE_LABEL[Number(r)] || '未知'; }
+/** row 可能是数字（旧调用）也可能是整行；指导老师优先于 role=0 */
+function roleLabel(row) {
+  if (row && typeof row === 'object') {
+    return Number(row.isRoot) === 1 ? '指导老师' : (ROLE_LABEL[Number(row.role)] || '未知');
+  }
+  return ROLE_LABEL[Number(row)] || '未知';
+}
 
 /* ── 新增账号：从学生名册选人建号（超管 / 社干 / 站员 三档同一套） ──
    走 POST /partner/accounts/import（userIds 只传一个），因为云端那一版已经把该做的都做了：
@@ -411,6 +434,12 @@ function initialOf(row) {
 }
 function fmt(t) { return t ? dayjs(t).format('YYYY-MM-DD HH:mm') : '—'; }
 function isSelf(row) { return row && row.id === auth.admin?.id; }
+/** 超管之间互不可编辑：非指导老师只能管 role≠0 的人（2026-12-13）。后端还会再拦一次。 */
+function canManage(row) {
+  if (!row) return false;
+  if (auth.isRoot) return true;
+  return Number(row.role) !== 0;
+}
 const isSelfEdit = computed(() => !!form.id && form.id === auth.admin?.id);
 
 /* ── 接口 ── */
@@ -442,6 +471,10 @@ const rules = {
 function openEdit(row) {
   // ⚠️ 没有 row = 想新建 → 一律走名册，不再有手打表单
   if (!row) return openMember();
+  // 双击同级超管行也不许打开（按钮已置灰，这里兜住 dblclick）
+  if (!isSelf(row) && !canManage(row)) {
+    return ElMessage.warning('超管之间不能互相管理，请联系指导老师');
+  }
   Object.assign(form, {
     id: row.id, username: row.username, nickname: row.nickname || '',
     password: '', role: row.role, status: row.status,
@@ -576,12 +609,17 @@ onBeforeUnmount(clearPageHeader);
   transition: background 0.16s var(--ease), color 0.16s var(--ease);
 }
 .btn-plain:hover { color: var(--ink); background: var(--parchment); }
+/* 超管互不可编辑：置灰 + 不可点（2026-12-13） */
+.btn-plain[disabled] { color: var(--soft); cursor: not-allowed; background: transparent; }
+.btn-plain[disabled]:hover { color: var(--soft); background: transparent; }
 .iconmini {
   width: 28px; height: 28px; border: none; background: transparent; cursor: pointer;
   border-radius: 8px; display: inline-flex; align-items: center; justify-content: center;
   color: var(--muted); transition: background 0.16s, color 0.16s;
 }
 .iconmini:hover { background: var(--red-bg); color: var(--red-fg); }
+.iconmini[disabled] { color: var(--soft); cursor: not-allowed; }
+.iconmini[disabled]:hover { background: transparent; color: var(--soft); }
 
 /* ══════════ 表格卡（v8 card-flush：羊皮纸底 + 圆角，表格透明融入） ══════════ */
 .table-card {

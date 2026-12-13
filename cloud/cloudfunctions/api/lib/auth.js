@@ -61,21 +61,76 @@ async function requireUser(ctx) {
 }
 
 /**
+ * 首登强制改密（2026-12-11，与 src/middlewares/auth.js 同口径）：
+ * 拿初始密码（`user` + 学号，公开可猜）登录时，只放行这两个接口。
+ * 云端 ctx.path 是完整路径，含 `/admin` 前缀。
+ */
+const DEFAULT_PWD_ALLOW = new Set(['/admin/change-password', '/admin/logout']);
+
+/**
  * 管理态：等价于原 adminAuth
  *
  * ⚠️ 角色**以库为准**（2026-11-02 修「切角色不同步」）：
  *    token 里的 `role` 只是签发那一刻的快照，超管在「账号管理」改完角色，
  *    旧 token 里还是老值 —— 降权的人照样能调 asSuper，升权的人永远进不去。
  *    入口（index.js）已经查好一份最新的行放进 `ctx.adminLive`，这里优先用它；
- *    没有（直接调 handler 的测试 / 存量 token）就退回 payload 里的旧口径，行为不变。
+ *    `ctx.adminLive === null` = 那个人已被删除（入口显式写 null）⇒ 40101；
+ *    `undefined` = 没走入口（脚直调 handler），才退回 payload 里的旧口径。
  */
 function requireAdmin(ctx) {
   const payload = decodeToken(ctx);
   if (!payload.id || !payload.username) throw new ApiError(Codes.UNAUTHORIZED, '请先登录');
   const live = ctx && ctx.adminLive;
-  const fresh = live && Number(live.id) === Number(payload.id)
-    ? Object.assign({}, payload, { role: live.role, status: live.status })
-    : payload;
+  /**
+   * 删除即失效（2026-12-11，与 src/middlewares/auth.js 同口径）：
+   * 入口 index.js 对每个 admin token 都预取一次 admin 行 —— 查到是对象，查不到显式写 null。
+   * 所以 **null 不等于「没预取」，而是「这个人已经被删了」**。
+   * 以前 null 就退回 payload 里的 role 快照：管理员被删后，他那枚 7 天 token 还能调
+   * asSuper（改账号、改开关、删数据），甚至能反手删掉删他的人。现在直接判身份失效。
+   * ⚠️ `undefined` 才是「没走入口」（脚本直调 handler / 单测手造 ctx），保持旧口径，
+   *    否则云端的 test-*.js 会整片变成 40101。
+   */
+  if (live === null) throw new ApiError(Codes.UNAUTHORIZED, '账号已删除，请重新登录');
+  /**
+   * id 复用兜底：预取到的行要不是同一个人（自增回绕 / 手工迁数据），
+   * 旧 token 不该顺着 id 继承新账号的角色。
+   */
+  if (live && Number(live.id) !== Number(payload.id)) {
+    throw new ApiError(Codes.UNAUTHORIZED, '账号已变更，请重新登录');
+  }
+  let fresh = payload;
+  if (live) {
+    if (live.username && payload.username && String(live.username) !== String(payload.username)) {
+      throw new ApiError(Codes.UNAUTHORIZED, '账号已变更，请重新登录');
+    }
+    /**
+     * 停用即失效（2026-12-11，与 src/middlewares/auth.js 同口径）：
+     * 入口只负责把最新行放进 ctx.adminLive，这里才真正拦。之前 role 覆盖了、status 没人看，
+     * 超管停用某人后，那人手里的 token 还能用到过期（伙伴端 24 个 /partner/* 接口全部可调）。
+     * 抛 40101 = 登录失效，前端清 token 回登录页；再登录会被登录接口按同一状态位拦住。
+     */
+    if (Number(live.status) !== 1) {
+      throw new ApiError(Codes.UNAUTHORIZED, '账号已停用，请联系超级管理员');
+    }
+    fresh = Object.assign({}, payload, {
+      role: live.role,
+      status: live.status,
+      /**
+       * 指导老师标记（2026-12-13）：只认库里的值，token 里没有这个字段。
+       * 超管权限裁决（services/adminGuard）全靠它 —— 绝不能让旧 token 带进来。
+       */
+      isRoot: live.isRoot === true,
+    });
+  }
+  /**
+   * 首登强制改密：只放行改密与登出，其余按 40301 拦。
+   * ⚠️ 用 40301 不用 40101：40101 会被前端当成登录失效清 token，改密流程就断了。
+   * 存量 token 没有 `pwdDefault` 字段，`=== true` 判断天然放行。
+   */
+  if (payload.pwdDefault === true
+    && !DEFAULT_PWD_ALLOW.has(String((ctx && ctx.path) || '').toLowerCase())) {
+    throw new ApiError(Codes.FORBIDDEN, '请先修改初始密码后再继续');
+  }
   ctx.admin = fresh;
   ctx.payload = payload;
   return fresh;

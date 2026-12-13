@@ -69,6 +69,13 @@ function abilities(p, perms) {
     canPublishSlots: p.isSuper,
     canEditRules: p.isSuper,
     canManageAccounts: p.isSuper,
+    /**
+     * 只有指导老师能管超管（2026-12-13）：授予超管、停用 / 删除别的超管。
+     * ⚠️ 与 adminGuard.assertCanManage 一一对应；这里为 false 的按钮，
+     *    后端也必须拒（前端只负责少画）。
+     */
+    canManageSuper: !!p.isRoot,
+    isRoot: !!p.isRoot,
     // 超管专属：权限分发
     canManagePermissions: p.isSuper,
     // 社干（含超管）：代录、生成/发布班表、审稿、批假、点名、看汇总

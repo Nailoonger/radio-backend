@@ -27,6 +27,8 @@ const { ApiError, Codes } = require('../../lib/response');
 const { asSuperPartner } = require('./_kit');
 /** 建号唯一实现（超管/社干/站员三档同一套），见 services/adminAccount 头注 */
 const appAccount = require('../../services/adminAccount');
+/** 超管权限裁决（2026-12-13）：role=0 只有指导老师能授 */
+const guard = require('../../services/adminGuard');
 
 /** GET /partner/accounts/candidates?kw= —— 学生名册里还没进后台的人 */
 async function candidates(ctx) {
@@ -87,6 +89,12 @@ async function importAccounts(ctx) {
   const role = [0, 1, 2].includes(Number(b.role)) ? Number(b.role) : 2;
   if (!ids.length) throw new ApiError(Codes.PARAM_ERROR, '没有选中任何人');
   if (ids.length > 200) throw new ApiError(Codes.PARAM_ERROR, '一次最多 200 人');
+  /**
+   * 2026-12-13：超管这一档只有指导老师能建。
+   * 这里是伙伴端「批量拉人」的唯一入口，不放这道闸的话，超管可以绕过
+   * `POST /admin/admin/create` 直接批量建超管。
+   */
+  if (role === 0) guard.assertCanGrantSuper(p);
 
   const created = [];
   const skipped = [];

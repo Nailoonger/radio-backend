@@ -92,3 +92,28 @@ Body:  { "confirm": "DELETE" }
 - 附带效果：个人每周点歌次数由「数记录」得出，清空后自然归零；本周名额重新可占。
 - 返回：`{ deletedSongs: N }`，message 明示「文稿不受影响」。
 - 前端要求：二次确认弹窗（红字 + 输入或长按确认），按钮只对超管渲染。
+
+## 6. 指导老师（`admin.is_root`，2026-12-13）
+
+原来的「老师」只是 `role=0` 的一句文案 —— 任何一个超管都跟老师完全平级。
+现在多一列 `admin.is_root`：全库有且仅有一行 = 1，就是指导老师。
+
+| 谁能对谁做什么 | 指导老师 | 超管（非 root） |
+|---|---|---|
+| 管社干 / 站员 | ✓ | ✓ |
+| 管另一个超管（改 / 停用 / 删除 / 重置密码） | ✓ | ✕ 40301「超管之间不能互相管理，请联系指导老师」 |
+| 把人升成超管（`role=0`） | ✓ | ✕ 40301「只有指导老师能调整超管」 |
+| 在账号列表里看到指导老师那一行 | ✓（自己） | ✕ 列表接口不返回（分页前过滤） |
+| 改自己的角色 / 停用自己 / 删自己 | ✕ 永久锁 | ✕ 40301「不能停用 / 降级 / 删除自己」 |
+| 改自己的昵称 | ✓ | ✓ |
+| 改自己的密码 | ✓ 走 `/admin/change-password` | ✓ 走 `/admin/change-password` |
+
+实现要点：
+
+- 裁决只有一个入口：`src/services/adminGuard.js`（云端 `services/adminGuard.js` 逐字同口径），
+  接在 8 个写入口（直连 create/update/remove、云端 create/update/remove/resetPasswordBatch、伙伴端 importAccounts）。
+- `is_root` **没有任何接口可写**，只能迁移或 `node scripts/admin-root.js <show|set|reset-password|enable|init>`。
+  启动自检 `adminRootService.ensureSingleRoot()` 保证「恰好一行」；云端在 `/admin/login` 跑同一套规则。
+- `isRoot` 不进 JWT：`adminLive` 每请求查库，`/admin/profile` 与登录返回体带 `isRoot`，前端据此少画按钮。
+  前端隐藏 / 置灰只是提前告知，绕过前端直调接口同样 40301。
+- 回归：`tests/admin-root.test.js`、`cloud/scripts/test-admin-root.js`。

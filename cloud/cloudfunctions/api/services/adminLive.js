@@ -13,10 +13,13 @@
  *
  * ── 口径 ──────────────────────────────────────────────────────────────
  *   · 每个管理端请求查一次 `admin` 表（主键命中，几十行的小表），**role / status 以库为准**；
- *   · 查不到行 → 返回 null，由 `lib/auth.requireAdmin` 保持**既有行为**（沿用 token 里的 role）；
- *     这是刻意留的口子：与 `studentAccount.assertTokenFreshStrict` 的「存量 admin token 例外」同口径，
- *     避免「老师还没登录过就被锁在门外」那类死锁，也避免测试里手造的 token 全变 40101。
- *   · **停用不在这里拦**：停用账号原本按 40301 处理（业务层），改成 40101 属于改契约，本次不动。
+ *   · 查不到行 → 返回 null ⇒ `requireAdmin` **直接 40101「账号已删除」**（2026-12-11，删除即失效）。
+ *     token 里的 id 签发时一定来自一条真行，查不到只可能是被删了 ——
+ *     以前这里沿用 token 里的 role 快照（所谓「存量 admin token 例外」），代价是
+ *     「人删了，他那枚 7 天 token 照样能删别人」。入口 index.js 会显式写 `ctx.adminLive = null`，
+ *     `requireAdmin` 拿 null 与「压根没预取（undefined）」区分开，脚本直调 handler 不受影响。
+ *   · **停用不由本文件拦**：本文件只负责取最新值，`requireAdmin` 拿到后按
+ *     `status !== 1 → 40101` 处理（2026-12-11 起，入口 index.js 已预取 ctx.adminLive）。
  *
  * ⚠️ 不做实例内缓存：缓存多久，权限就有多久是旧的。这个代价比「超管被降权后还能改账号」小得多。
  * ⚠️ 与 `src/services/adminLiveService.js` 同源同口径，改一处要一起改。
@@ -40,21 +43,25 @@ async function load(id) {
     nickname: row.nickname === undefined ? null : row.nickname,
     role: Number(row.role),
     status: Number(row.status),
+    /**
+     * 指导老师（2026-12-13）：不进 JWT，入口每个请求从库里预取 ——
+     * 否则「谁是指导老师」会被一枚 7 天 token 的快照锁死。
+     */
+    isRoot: Number(row.isRoot) === 1,
   };
 }
 
 /**
- * 鉴权用：拿到「这个人现在是什么角色」。
+ * 鉴权用：拿到「这个人现在是什么角色、还在不在」。
  *
- * ⚠️ 这里**只覆盖角色，不管停用**（2026-11-02 定）：停用账号原本由各接口按 40301 拦
- *    （见 test-partner-roster-phone「停用账号 → 40301」）。如果在入口抛 40101，
- *    等于把「业务上不让干」改成「登录失效」—— 那是改契约，不是修 bug，前端分支也要跟着重写。
- *    本次只解决「角色不同步」，「停用踢下线」留作单独一件事。
+ * ⚠️ `status` 由 `lib/auth.requireAdmin` 在入口按 `status !== 1 → 40101` 拦（2026-12-11 起）。
+ *    入口 index.js 只对「有 id、无 openid」的 admin token 预取，所以拦截对后台 45 个 handler
+ *    与伙伴端 /partner/* 全部生效。
  *
  * @param {{id:number}} payload 已验签的 admin token
  */
 async function resolve(payload) {
-  return load(payload && payload.id);          // null = 查不到行，交给鉴权层保持原逻辑
+  return load(payload && payload.id);          // null = admin 行已不存在（被删）⇒ requireAdmin 40101
 }
 
 module.exports = { load, resolve };

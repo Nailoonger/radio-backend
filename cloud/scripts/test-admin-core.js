@@ -57,7 +57,7 @@ function reset(seed) {
 function baseSeed() {
   return {
     admin: [
-      { _id: 'ad1', id: 1, username: 'root', password: HASH, nickname: '超管', role: 0, status: 1, lastLoginAt: null, createTime: new Date('2026-01-01T00:00:00+08:00'), updateTime: new Date('2026-01-01T00:00:00+08:00') },
+      { _id: 'ad1', id: 1, username: 'root', password: HASH, nickname: '超管', role: 0, status: 1, isRoot: 1, lastLoginAt: null, createTime: new Date('2026-01-01T00:00:00+08:00'), updateTime: new Date('2026-01-01T00:00:00+08:00') },
       { _id: 'ad2', id: 2, username: 'reviewer', password: HASH, nickname: '审核员', role: 1, status: 1, lastLoginAt: null, createTime: new Date('2026-01-02T00:00:00+08:00'), updateTime: new Date('2026-01-02T00:00:00+08:00') },
       { _id: 'ad3', id: 3, username: 'banned', password: HASH, nickname: '停用', role: 1, status: 0, lastLoginAt: null, createTime: new Date('2026-01-03T00:00:00+08:00'), updateTime: new Date('2026-01-03T00:00:00+08:00') },
     ],
@@ -207,7 +207,19 @@ const PLAIN_ONLY = new Set([
 
   /* ══════════════════ B. auth ══════════════════ */
   section('B. 管理端登录 / 当前账号 / 改密 / 退出');
-  reset(baseSeed());
+  /**
+   * root 在这节里要能直接调 /admin/profile 与 /admin/change-password。
+   * 2026-12-11 起「还在用初始密码」的 token 会被首登闸门挡住（只放行改密/登出），
+   * 所以这里的种子要表达「root 是已改过密码的正常账号」：user 行 + pwdChangedAt 非空 + 绑定 userId。
+   * （首登闸门本身由 test-admin-role-sync / test-account-unify 覆盖，这里不重复测。）
+   */
+  const loginSeed = baseSeed();
+  loginSeed.admin = loginSeed.admin.map((a) => (a.id === 1 ? { ...a, userId: 1 } : a));
+  loginSeed.user = [{
+    _id: 'u_root', id: 1, username: 'root', password: HASH, kind: 'teacher', nickname: '超管',
+    status: 1, pwdChangedAt: new Date('2026-01-01T00:00:00+08:00'), loginCount: 0,
+  }];
+  reset(loginSeed);
 
   let r = await H.call(H.req('POST', '/admin/login', {}));
   eq('缺参登录 → 40001', r.code, 40001);
@@ -225,7 +237,7 @@ const PLAIN_ONLY = new Set([
   r = await H.call(H.req('POST', '/admin/login', { username: 'root', password: 'password123' }));
   eq('登录成功 → code 0', r.code, 0);
   ok('返回 token', typeof r.data.token === 'string' && r.data.token.length > 20);
-  eq('返回 admin 四字段（**无 password**）', r.data.admin, { id: 1, username: 'root', nickname: '超管', role: 0 });
+  eq('返回 admin 五字段（**无 password**）', r.data.admin, { id: 1, username: 'root', nickname: '超管', role: 0, isRoot: true });
   ok('返回体不含 password 字样', !/password/i.test(JSON.stringify(r.data)), JSON.stringify(r.data));
   const superToken = r.data.token;
 
@@ -234,7 +246,7 @@ const PLAIN_ONLY = new Set([
 
   r = await H.call(H.req('GET', '/admin/profile', {}, superToken));
   eq('GET /admin/profile → code 0', r.code, 0);
-  eq('profile 字段集（顺序即 pick 顺序）', Object.keys(r.data), ['id', 'username', 'nickname', 'role', 'lastLoginAt', 'createTime']);
+  eq('profile 字段集（顺序即 pick 顺序）', Object.keys(r.data), ['id', 'username', 'nickname', 'role', 'lastLoginAt', 'createTime', 'isRoot']);
   ok('profile 摘掉 password', r.data.password === undefined);
 
   r = await H.call(H.req('PUT', '/admin/change-password', { oldPassword: 'x', newPassword: 'abcdef' }, superToken));
@@ -659,7 +671,7 @@ const PLAIN_ONLY = new Set([
   r = await H.call(H.req('GET', '/admin/admin/list', {}, SUPER_TOKEN));
   // 2026-10-29：站员（role=2）进 admin 表后，列表多带三个「伙伴身份」字段（仍绝无 password）
   eq('列表字段集（**绝无 password**）', Object.keys(r.data.list[0]),
-    ['id', 'username', 'nickname', 'role', 'status', 'lastLoginAt', 'createTime',
+    ['id', 'username', 'nickname', 'role', 'status', 'isRoot', 'lastLoginAt', 'createTime',
       'userId', 'department', 'dutyRoles']);
   ok('整包不含 password 字段', !/password/i.test(JSON.stringify(r.data)));
   eq('列表 total', r.data.total, 3);
@@ -746,7 +758,7 @@ const PLAIN_ONLY = new Set([
   });
   const seedK = () => ({
     admin: [
-      mkAdm(1, 'root', '超管', 0, 1, null),                    // 待激活（启用 + 没登录过）
+      { ...mkAdm(1, 'root', '超管', 0, 1, null), isRoot: 1 },   // 指导老师（永不参与批量重置）
       mkAdm(2, 'school20240101', '社干甲', 1, 1, null),         // 待激活
       mkAdm(3, 'school20240102', '社干乙', 1, 1, new Date()),   // 已激活（登录过）
       mkAdm(4, 'school20240103', '站员丙', 2, 1, null),         // 待激活 + 站员
@@ -754,18 +766,18 @@ const PLAIN_ONLY = new Set([
     ],
   });
 
-  // ① 仅待激活（默认）：root + 社干甲 + 站员丙 = 3；已登录的不动、停用的不动
+  // ① 仅待激活（默认）：社干甲 + 站员丙 = 2；已登录的不动、停用的不动、指导老师不碰
   reset(seedK());
   r = await H.call(H.req('POST', '/admin/admin/reset-password/batch', {}, SUPER_TOKEN));
   eq('range 缺省 = todo', r.data.range, 'todo');
-  eq('仅待激活 → 命中 3 个', r.data.resetCount, 3);
-  eq('仅待激活 → 名单正好是 1/2/4', r.data.list.map((x) => x.id), [1, 2, 4]);
+  eq('仅待激活 → 命中 2 个', r.data.resetCount, 2);
+  eq('仅待激活 → 名单正好是 2/4', r.data.list.map((x) => x.id), [2, 4]);
   // ⚠️ 判据不能用 `/password/i` 扫整包 —— `passwordRule` 这个**键名**就带 password，
   //    会假报。要看的是「有没有密码字段 / 有没有 bcrypt 哈希」。
   eq('返回里有密码规则、**绝无明文/哈希**',
     [r.data.passwordRule, /"password"\s*:/.test(JSON.stringify(r.data)), /\$2[aby]\$/.test(JSON.stringify(r.data))],
     ['初始密码 = user + 学号', false, false]);
-  ok('命中的人 initPwd 置回 true', (H.dump().admin || []).filter((a) => [1, 2, 4].includes(a.id))
+  ok('命中的人 initPwd 置回 true', (H.dump().admin || []).filter((a) => [2, 4].includes(a.id))
     .every((a) => a.initPwd === true));
   eq('重置后能用 user+学号 登录', (await H.call(H.req('POST', '/admin/login',
     { username: 'school20240101', password: 'userschool20240101' }))).code, 0);
@@ -787,15 +799,16 @@ const PLAIN_ONLY = new Set([
   eq('站员重置后可登录', (await H.call(H.req('POST', '/admin/login',
     { username: 'school20240103', password: 'userschool20240103' }))).code, 0);
 
-  // ④ 全部：5 个
+  // ④ 全部：4 个（指导老师被排除）
   reset(seedK());
   r = await H.call(H.req('POST', '/admin/admin/reset-password/batch', { range: 'all' }, SUPER_TOKEN));
-  eq('全部 → 命中 5 个', r.data.resetCount, 5);
+  eq('全部 → 命中 4 个（指导老师除外）', r.data.resetCount, 4);
+  eq('全部 → 名单里没有 1（指导老师）', r.data.list.some((x) => x.id === 1), false);
 
   // ⑤ 乱填的 range 一律回落 todo（不让错误值变成「全部」这种更大范围）
   reset(seedK());
   r = await H.call(H.req('POST', '/admin/admin/reset-password/batch', { range: 'whatever' }, SUPER_TOKEN));
-  eq('非法 range → 回落 todo（不是 all）', [r.data.range, r.data.resetCount], ['todo', 3]);
+  eq('非法 range → 回落 todo（不是 all）', [r.data.range, r.data.resetCount], ['todo', 2]);
 
   // ⑥ 空库不炸
   reset({ admin: [mkAdm(1, 'root', '超管', 0, 1, new Date())] });
@@ -805,7 +818,8 @@ const PLAIN_ONLY = new Set([
   // ⑦ 普管不能调（与其它 admin 路由一致）
   reset(seedK());
   eq('普管批量重置 → 40301',
-    (await H.call(H.req('POST', '/admin/admin/reset-password/batch', { range: 'all' }, PLAIN_TOKEN))).code, 40301);
+    (await H.call(H.req('POST', '/admin/admin/reset-password/batch', { range: 'all' },
+      sign({ id: 2, username: 'school20240101', role: 1 })))).code, 40301);
 
   /* ══════════════════ 输出 ══════════════════ */
   const checked = lines.filter((l) => /^(OK|FAIL) /.test(l)).length;

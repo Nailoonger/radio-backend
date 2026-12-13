@@ -1,7 +1,13 @@
-// pages-partner/accounts/accounts.js · v2（2026-10-30 逐条对齐 v151 的 v139 账号屏）
+// pages-partner/accounts/accounts.js · v3（2026-11-14 单账号抽屉重做）
 //
 // 一页三段：统计 + 搜索 + 三 tab / 白卡列表 / 底部「批量重置」。
-// 点行开**单账号抽屉**，四个动作：复制账号密码 / 重置密码 / 停用·恢复 / 删除。
+// 点行开**单账号抽屉**：任务区（密码或状态）+ 居中动作列 + 贴底蓝胶囊主按钮。
+//
+// ⚠️⚠️ 抽屉的口径变了（v3）：**每屏只有一个该做的事**，主按钮跟状态走 ——
+//    待激活 → 复制学号和密码；已激活 → 重置并复制新密码；已停用 → 恢复启用。
+//    三态的展示字段全部由 sheetOf() 算，wxml 里不许再写 if。
+//    已激活**不再展示初始密码**：那号登录过、而首登强制改密 ⇒ 初始密码必然已失效，
+//    先展示再补一句「可能改过」等于给一条不能用的信息（v2 的病根）。
 //
 // ⚠️⚠️ 三态（已激活 / 待激活 / 停用）没有现成字段：
 //    admin 表只有 `status`(1/0) 和 `lastLoginAt`。
@@ -25,6 +31,8 @@ const { adminRequest } = require('../../utils/request.js');
 const PAGE_SIZE = 200;                 // 后端 pager() 的 maxSize，再大也会被截到 200
 const ROLE_TEXT = { 0: '超管', 1: '社干', 2: '站员' };
 const ST_TEXT = { ok: '已激活', todo: '待激活', off: '停用' };
+/** 超管互不可管（2026-12-13）：与后端 adminGuard 同一句话，别在这里另编 */
+const DENY_SUPER = '超管之间不能互相管理，请联系指导老师';
 
 /** 三态判定 —— 全页唯一口径（后端 resetPasswordBatch 用的是同一套） */
 function statusOf(x) {
@@ -32,6 +40,9 @@ function statusOf(x) {
   if (!x.lastLoginAt) return 'todo';
   return 'ok';
 }
+
+/** 当前登录者（onLoad 里从 adminInfo 读；指导老师标记由后端 /admin/profile 或登录时下发） */
+const ME = { id: 0, isRoot: false };
 
 /** 后端一行 → 界面一行 */
 function decorate(x) {
@@ -41,17 +52,93 @@ function decorate(x) {
   const sub = [username, ROLE_TEXT[role] || '未知', String(x.department || '').trim()]
     .filter(Boolean).join(' · ');
   const st = statusOf(x);
+  const isRoot = Number(x.isRoot) === 1;
+  const isSelf = Number(x.id) === Number(ME.id);
+  /**
+   * 超管之间互不可管（2026-12-13）：非指导老师只能管 role≠0 的人；
+   * 指导老师标记为 1 的那一行连指导老师自己也不能在账号页动（改昵称 / 密码走别处）。
+   * ⚠️ 前端只负责不画按钮，真闸在 adminGuard。
+   */
+  const canManage = !isRoot && !isSelf && (ME.isRoot || role !== 0);
   return {
     id: x.id,
     name,
     username,
     sub,
     role,
+    isRoot,
+    isSelf,
+    canManage,
     stKey: st,
     stText: ST_TEXT[st],
     stCls: st === 'ok' ? 'ok' : (st === 'off' ? 'off' : 'warn'),
     initPwd: username ? ('user' + username) : '',
   };
+}
+
+/**
+ * 抽屉要显示的字段 —— 三态各算一份，wxml 只负责摆，不再写 if。
+ *
+ * ⚠️ 已激活不展示初始密码：登录过 + 首登强制改密 ⇒ 初始密码一定已经失效。
+ *    改成陈述「已由本人设置」，要发密码就「重置并复制」（mainAct = resetcopy）。
+ * ⚠️ canResetRow / canStopRow 是「这行动作有没有被主按钮接走」：
+ *    已激活时主按钮就是重置，已停用时主按钮就是恢复启用，动作列里再列一遍就是重复。
+ */
+function sheetOf(a) {
+  if (!a) return null;
+  /**
+   * 不可管理的行（指导老师 / 自己的行 / 非指导老师看超管）：
+   * 抽屉仍然打开（要能看见他是谁、为什么动不了），但不给任何动作。
+   * 文案与后端 40301 用的是同一句，别在这里另编。
+   */
+  if (!a.canManage) {
+    return Object.assign({}, a, {
+      pwdLabel: '管理权限',
+      pwdValue: a.isRoot ? '只能由本人维护' : (a.isSelf ? '这是你自己的账号' : '只能由指导老师操作'),
+      pwdMono: false,
+      pwdNote: a.isRoot
+        ? '角色 / 状态永久锁定；改昵称、改密码走「我的资料 / 修改密码」。'
+        : (a.isSelf ? '不能停用 / 降级 / 删除自己，改密码请走「修改密码」。' : DENY_SUPER),
+      mainText: '不可操作',
+      mainAct: 'none',
+      canResetRow: false,
+      canStopRow: false,
+    });
+  }
+  if (a.stKey === 'off') {
+    return Object.assign({}, a, {
+      pwdLabel: '账号状态',
+      pwdValue: '停用期间无法登录',
+      pwdMono: false,
+      pwdNote: '恢复启用后，密码沿用他上次用的那个。',
+      mainText: '恢复启用',
+      mainAct: 'restore',
+      canResetRow: true,
+      canStopRow: false,
+    });
+  }
+  if (a.stKey === 'ok') {
+    return Object.assign({}, a, {
+      pwdLabel: '密码',
+      pwdValue: '已由本人设置',
+      pwdMono: false,
+      pwdNote: '超管看不到他现在的密码。要发密码给他，就重置一份新的。',
+      mainText: '重置并复制新密码',
+      mainAct: 'resetcopy',
+      canResetRow: false,
+      canStopRow: true,
+    });
+  }
+  return Object.assign({}, a, {
+    pwdLabel: '待发密码',
+    pwdValue: a.initPwd,
+    pwdMono: true,
+    pwdNote: '首次登录会强制改成他自己的密码。',
+    mainText: '复制学号和密码',
+    mainAct: 'copy',
+    canResetRow: true,
+    canStopRow: true,
+  });
 }
 
 /** 批量重置的范围规则 —— 与后端 resetPasswordBatch 的 RANGES 一一对应 */
@@ -107,8 +194,23 @@ Page({
       setTimeout(() => wx.navigateBack({ delta: 1 }), 600);
       return;
     }
+    ME.id = Number(info.id) || 0;
+    ME.isRoot = info.isRoot === true || Number(info.isRoot) === 1;
     this.setData({ statusBarHeight: (app.globalData && app.globalData.statusBarHeight) || 20 });
-    this.fetchAll();
+    /**
+     * 指导老师标记不进 token（后端每请求查库）：老会话的 adminInfo 里没有 isRoot，
+     * 这里拉一次 profile 兜住 —— 否则指导老师本人打开本页会看到自己的行被当成普通超管。
+     * 失败不阻塞：降级为「按普通超管渲染」，真操作仍由后端裁决。
+     */
+    adminRequest('/admin/profile', 'GET')
+      .then((d) => {
+        if (!d) return null;
+        ME.id = Number(d.id) || ME.id;
+        ME.isRoot = d.isRoot === true || Number(d.isRoot) === 1;
+        return null;
+      })
+      .catch(() => null)
+      .then(() => this.fetchAll());
   },
 
   onPullDownRefresh() {
@@ -192,23 +294,88 @@ Page({
   onOpenWho(e) {
     const item = this.data.vis[Number(e.currentTarget.dataset.idx)];
     if (!item) return;
-    this.setData({ who: item });
+    this.setData({ who: sheetOf(item) });
   },
 
   onCloseWho() {
     this.setData({ who: null });
   },
 
+  /** 贴底蓝胶囊 —— 三态一个入口，按 sheetOf 算出来的 mainAct 分派 */
+  onMain() {
+    const w = this.data.who;
+    if (!w) return;
+    if (w.mainAct === 'none' || !w.canManage) {
+      return wx.showToast({ title: w.pwdValue || DENY_SUPER, icon: 'none' });
+    }
+    if (w.mainAct === 'restore') return this.onToggleStatus();
+    if (w.mainAct === 'resetcopy') return this._resetAndCopy();
+    return this.onCopy();
+  },
+
+  /** 抽屉里的行不可管理时统一拦一句（文案与后端 40301 同源） */
+  _denyIfLocked() {
+    const w = this.data.who;
+    if (w && !w.canManage) {
+      wx.showToast({ title: w.pwdValue || DENY_SUPER, icon: 'none' });
+      return true;
+    }
+    return false;
+  },
+
+  /** 待激活态：把「账号 + 初始密码」两行塞进剪贴板，超管粘到微信里就能直接发给人 */
   onCopy() {
     const w = this.data.who;
     if (!w || !w.initPwd) return;
-    // 复制的是「账号 + 初始密码」两行，超管粘到微信里就能直接发给人
+    if (this._denyIfLocked()) return;
     wx.setClipboardData({ data: `账号：${w.username}\n初始密码：${w.initPwd}` });
+  },
+
+  /**
+   * 已激活态的主操作：重置成 user+学号，并立刻把新密码复制出去。
+   *
+   * ⚠️ 必须当场复制：后端重置只写 password，不动 lastLoginAt ⇒ 列表里他仍然是「已激活」，
+   *    抽屉下次打开又只会显示「已由本人设置」。不复制的话这个新密码就再也看不到了。
+   */
+  _resetAndCopy() {
+    const w = this.data.who;
+    if (!w) return;
+    if (this._denyIfLocked()) return;
+    if (!w.username) {
+      wx.showToast({ title: '这个账号没有学号，无法算初始密码', icon: 'none' });
+      return;
+    }
+    this._confirm({
+      title: '重置并复制',
+      content: `把「${w.name}」的密码重置成「${w.initPwd}」？旧密码立即失效，他下次登录要用新密码。`,
+      confirmText: '重置',
+      then: () => {
+        wx.showLoading({ title: '处理中', mask: true });
+        adminRequest(`/admin/admin/${w.id}`, 'PUT', { password: w.initPwd })
+          .then(() => {
+            wx.hideLoading();
+            this.setData({ who: null });
+            wx.setClipboardData({
+              data: `账号：${w.username}\n新密码：${w.initPwd}`,
+              success: () => {
+                // setClipboardData 自带一句「内容已复制」，这里覆盖成更准的说法
+                wx.showToast({ title: '已重置，密码已复制', icon: 'none', duration: 2000 });
+              },
+            });
+            return this.fetchAll();
+          })
+          .catch((err) => {
+            wx.hideLoading();
+            wx.showToast({ title: (err && err.message) || '重置失败', icon: 'none' });
+          });
+      },
+    });
   },
 
   onResetOne() {
     const w = this.data.who;
     if (!w) return;
+    if (this._denyIfLocked()) return;
     if (!w.username) {
       wx.showToast({ title: '这个账号没有学号，无法算初始密码', icon: 'none' });
       return;
@@ -224,6 +391,7 @@ Page({
   onToggleStatus() {
     const w = this.data.who;
     if (!w) return;
+    if (this._denyIfLocked()) return;
     const toOff = w.stKey !== 'off';
     this._confirm({
       title: toOff ? '停用账号' : '恢复启用',
@@ -238,6 +406,7 @@ Page({
   onRemove() {
     const w = this.data.who;
     if (!w) return;
+    if (this._denyIfLocked()) return;
     wx.showModal({
       title: '删除账号',
       content: `删掉「${w.name}」的伙伴账号？删掉后这个学号可以重新加入，但以他名义记录的历史不会跟着消失。`,

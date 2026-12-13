@@ -16,32 +16,45 @@
 const bcrypt = require('bcryptjs');
 const { C, _, findOne, findAllPaged, updateById, removeWhere, count, parseId, reserveUnique, releaseUnique } = require('../../lib/db');
 const { ApiError, Codes } = require('../../lib/response');
-const { asSuper, pager, pick, pagedList } = require('./_kit');
+const { asSuper, pager, pick, anyLike, sortRows } = require('./_kit');
 const account = require('../../services/accountPassword');
 /** 建号唯一实现（超管/社干/站员都从学生名册来），见 services/adminAccount 头注 */
 const appAccount = require('../../services/adminAccount');
+/** 超管权限裁决（2026-12-13）：与 src/services/adminGuard.js 逐字同口径 */
+const guard = require('../../services/adminGuard');
 
 /** 初始口令的 bcrypt 成本（与 partner/accounts.import 同口径，见 resetPasswordBatch 注释） */
 const BCRYPT_COST = 8;
 
 /** admin 的对外字段集（**绝无 password**） */
-const LIST_FIELDS = ['id', 'username', 'nickname', 'role', 'status', 'lastLoginAt', 'createTime',
+const LIST_FIELDS = ['id', 'username', 'nickname', 'role', 'status', 'isRoot', 'lastLoginAt', 'createTime',
   'userId', 'department', 'dutyRoles'];
 
 /** GET /admin/admin/list */
 async function list(ctx) {
-  asSuper(ctx);
+  const me = asSuper(ctx);
   const q = ctx.query || {};
   const { page, pageSize } = pager(q, 20);
-  const r = await pagedList(C.ADMIN, {
-    where: {},
-    keyword: q.keyword ? String(q.keyword) : '',
-    fields: ['username', 'nickname'],
-    orderBy: [['id', 'asc']],
+
+  /**
+   * 指导老师那一行只给指导老师自己看（2026-12-13 陛下定：直接隐藏）。
+   * ⚠️ 过滤必须在**分页之前**：否则 total 把那一行算进去，翻页数与
+   *    「共 N 个账号」立刻对不上（云端没有 SQL 投影，只能先全量再自己切）。
+   */
+  let rows = await findAllPaged(C.ADMIN, {});
+  const kw = q.keyword ? String(q.keyword) : '';
+  if (kw) rows = rows.filter((r) => anyLike(r, kw, ['username', 'nickname']));
+  rows = guard.filterVisible(me, rows);
+  rows = sortRows(rows, [['id', 'asc']]);
+
+  const total = rows.length;
+  const skip = (page - 1) * pageSize;
+  return {
+    list: rows.slice(skip, skip + pageSize).map((x) => pick(x, LIST_FIELDS)),
+    total,
     page,
     pageSize,
-  });
-  return { ...r, list: r.list.map((x) => pick(x, LIST_FIELDS)) };
+  };
 }
 
 /**
@@ -59,7 +72,7 @@ async function list(ctx) {
  *      否则前端还以为建成了，实际建了一条没人认识的账号。
  */
 async function create(ctx) {
-  asSuper(ctx);
+  const me = asSuper(ctx);
   const body = ctx.body || {};
 
   const userId = Number(body.userId) || 0;
@@ -71,6 +84,8 @@ async function create(ctx) {
   if (!appAccount.ROLES.includes(roleNum)) {
     throw new ApiError(Codes.PARAM_ERROR, '角色必须为 0(超管) / 1(社干) / 2(站员)');
   }
+  /** 授予超管 = 只有指导老师能做（2026-12-13，与直连同口径） */
+  if (roleNum === 0) guard.assertCanGrantSuper(me);
 
   const r = await appAccount.createFromStudent({
     userId,
@@ -91,12 +106,21 @@ async function create(ctx) {
 
 /** PUT /admin/admin/:id   body: { nickname?, status?, role?, password? } */
 async function update(ctx) {
-  asSuper(ctx);
+  const me = asSuper(ctx);
   const id = parseId(ctx.params.id);
   const admin = id === null ? null : await findOne(C.ADMIN, { id });
   if (!admin) throw new ApiError(Codes.NOT_FOUND, '账号不存在');
 
   const body = ctx.body || {};
+  /**
+   * 指导老师 / 超管 / 自己的裁决（2026-12-13，与直连 adminController.update 逐字同口径）。
+   * ⚠️ 必须在组 patch 之前判：先写 nickname 再拒，响应失败但库里已经变了。
+   */
+  guard.assertCanManage(me, admin, 'update', {
+    role: body.role,
+    status: body.status,
+    password: body.password,
+  });
   const patch = { updateTime: new Date() };
   if (body.nickname !== undefined) patch.nickname = body.nickname;
   /**
@@ -188,6 +212,9 @@ async function remove(ctx) {
   const admin = id === null ? null : await findOne(C.ADMIN, { id });
   if (!admin) throw new ApiError(Codes.NOT_FOUND, '账号不存在');
 
+  /** 指导老师谁都不能删；超管只能由指导老师删（2026-12-13） */
+  guard.assertCanManage(me, admin, 'delete');
+
   if (Number(admin.role) === 0) {
     // 检查是否还有其它超级管理员
     const otherSuper = await count(C.ADMIN, { role: 0, id: _.neq(admin.id) });
@@ -246,7 +273,7 @@ async function remove(ctx) {
  *    真踢出去的是「下次登录」，前端在确认文案里已说明。
  */
 async function resetPasswordBatch(ctx) {
-  asSuper(ctx);
+  const me = asSuper(ctx);
   const b = ctx.body || {};
   const RANGES = ['all', 'cadre', 'staff', 'todo'];
   const range = RANGES.includes(String(b.range)) ? String(b.range) : 'todo';
@@ -254,6 +281,11 @@ async function resetPasswordBatch(ctx) {
   const all = await findAllPaged(C.ADMIN, {});
   const target = all.filter((a) => {
     if (!a || !a.username) return false;
+    /**
+     * 指导老师永不参与；非 root 操作者也不能重置任何超管的密码（2026-12-13）。
+     * 批量接口不抛错（一次重置几十人，为一个人整体失败更糟），直接跳过。
+     */
+    if (!guard.canResetPassword(me, a)) return false;
     if (range === 'cadre') return Number(a.role) === 1;   // 社干
     if (range === 'staff') return Number(a.role) === 2;   // 站员
     // 待激活：账号启用着、但从来没登录过（发了账号人还没进来）

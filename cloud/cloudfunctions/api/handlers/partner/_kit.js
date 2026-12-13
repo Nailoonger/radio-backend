@@ -104,6 +104,11 @@ async function asPartner(ctx) {
     role,
     isSuper,
     isMember,
+    /**
+     * 指导老师（2026-12-13）：只认库里的 `isRoot`。
+     * 超管之间互不可管、指导老师那一行对超管不可见，全靠这一位。
+     */
+    isRoot: Number(admin.isRoot) === 1,
     // 只有超管/社干算「管理者」—— 站员不算
     isManager: role === ROLE_MANAGER,
     dutyRoles: Array.isArray(admin.dutyRoles) ? admin.dutyRoles : [],
