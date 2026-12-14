@@ -70,7 +70,8 @@ const findRow = (list, id) => (list || []).filter((x) => x.personId === id)[0] |
   }
   {
     const r = await call('GET', '/partner/people', {}, BANNED_TOKEN);
-    eq('停用账号 → 40301', r.code, 40301);
+    // 2026-12-11 口径反转：停用 = 登录失效（入口 40101），不再是业务层 40301
+    eq('停用账号 → 40101', r.code, 40101);
   }
   for (const [who, tok, name] of [['超管', SUPER_TOKEN, '老师'], ['社干', MGR_TOKEN, '陈屿'], ['站员', MEMBER_TOKEN, '周牧之']]) {
     const r = await call('GET', '/partner/people', {}, tok);
@@ -190,7 +191,7 @@ const findRow = (list, id) => (list || []).filter((x) => x.personId === id)[0] |
     const anon = await call('PUT', '/partner/me/profile', { phone: '13900002407' }, '');
     ok('未登录被拦', anon.code === 40101, `code=${anon.code}`);
     const banned = await call('PUT', '/partner/me/profile', { phone: '13900002407' }, BANNED_TOKEN);
-    ok('停用账号被拦', banned.code === 40301, `code=${banned.code}`);
+    ok('停用账号被拦', banned.code === 40101, `code=${banned.code}`);
     const member = await call('PUT', '/partner/me/profile', { phone: '13900002407' }, MEMBER_TOKEN);
     ok('站员放行（自助类接口不设角色门槛）', member.code === 0, `code=${member.code}`);
   }
