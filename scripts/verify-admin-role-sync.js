@@ -4,10 +4,11 @@
 //
 // 用法：node scripts/verify-admin-role-sync.js
 //
-// 行为层面已由 `cloud/scripts/test-admin-role-sync.js`（19 项，真路由 + 内存云库）覆盖；
+// 行为层面已由 `cloud/scripts/test-admin-role-sync.js`（27 项，真路由 + 内存云库）覆盖；
 // 这里只钉**改法还在不在**，防止以后重构时把某一条悄悄退回去：
 //   · 云端入口查 admin 表、requireAdmin 用库里的 role（不是 token 里的快照）
-//   · 直连侧 adminAuth 同口径覆盖 req.admin.role
+//   · admin 行查不到 = 已删除 → 直接 401（删除即失效，2026-12-11）
+//   · 直连侧 adminAuth 同口径覆盖 req.admin.role / 同口径拦删除
 //   · update 接口三档都能写、非法值报错、最后一位超管不许降级
 //   · 前端：store 有 ensureFresh、路由守卫会 await 它、MainLayout 30 秒轮询、账号页改自己后刷新 store
 //
@@ -33,19 +34,27 @@ test('云端入口：admin token 才查 admin 表，并把结果放进 ctx.admin
   assert.ok(/ctx\.adminLive\s*=/.test(src), '结果要挂在 ctx.adminLive 上，handler 才读得到');
 });
 
-test('云端 requireAdmin：用库里的 role 覆盖 token 里的快照', () => {
+test('云端 requireAdmin：role 以库为准；admin 行没了就拒（删除即失效）', () => {
   const src = read('cloud/cloudfunctions/api/lib/auth.js');
   assert.ok(/ctx\.adminLive/.test(src), 'requireAdmin 必须读 ctx.adminLive');
   assert.ok(/role:\s*live\.role/.test(src), '必须用 live.role 覆盖 payload.role');
-  // 没查到行时退回 payload（保持既有行为），不能写成「一律 401」
-  assert.ok(/\?\s*Object\.assign\(\{\},\s*payload/.test(src), '查不到行时退回 payload.role');
+  // 2026-12-11：null 不再「退回 token 快照」，而是「这个人已被删」
+  assert.ok(/live === null/.test(src), 'null 必须当「已删除」拒掉，不能回退 payload.role');
+  assert.ok(/账号已删除/.test(src), '拒绝时要说清是账号被删了');
+  assert.ok(/let fresh = payload/.test(src), 'undefined（没走入口）才保持旧口径，供脚本直调');
 });
 
-test('云端 adminLive：只覆盖角色，查不到行返回 null（不越权拦人、不改停用契约）', () => {
+test('云端 adminLive：查不到行返回 null = 已被删，由鉴权层拒', () => {
   const src = read('cloud/cloudfunctions/api/services/adminLive.js');
-  assert.ok(/if\s*\(!row\)\s*return null/.test(src), '查不到行返回 null，交给鉴权层保持原逻辑');
-  assert.ok(!/ApiError/.test(src), '停用由业务层按 40301 拦，这里不抛 40101（改契约）');
+  assert.ok(/if\s*\(!row\)\s*return null/.test(src), '查不到行返回 null');
+  assert.ok(!/ApiError/.test(src), '这里不抛 40101，拦截留给 requireAdmin（单一出口）');
   assert.ok(!/\.password\b/.test(src), '这个服务不许碰密码字段');
+});
+
+test('云端 remove：不能删自己；至少保留一个超管', () => {
+  const src = read('cloud/cloudfunctions/api/handlers/admin/adminMgr.js');
+  assert.ok(/不能删除自己/.test(src), '删自己必须拒');
+  assert.ok(/系统至少保留一个超级管理员/.test(src), '最后一位超管保护');
 });
 
 test('云端 update：三档 + 非法值报错 + 最后一位超管不许降级', () => {
@@ -57,10 +66,12 @@ test('云端 update：三档 + 非法值报错 + 最后一位超管不许降级'
 });
 
 /* ══════════ B. 直连后端（src，随时可切回的那份）══════════ */
-test('直连 adminAuth：角色以库为准，覆盖 req.admin.role', () => {
+test('直连 adminAuth：角色以库为准；查不到行 = 已删除 → 401', () => {
   const src = read('src/middlewares/auth.js');
   assert.ok(/adminLive\.resolve\(payload\)/.test(src), 'adminAuth 必须查一次库');
   assert.ok(/role:\s*live\.role/.test(src), '必须覆盖 req.admin.role');
+  assert.ok(/if\s*\(!live\)/.test(src), '查不到行必须直接拒，不能回退 token 里的 role');
+  assert.ok(/账号已删除/.test(src), '拒绝时要说清是账号被删了');
 });
 
 test('直连 adminController.update：三档写满（原来只有 [0,1]，站员被静默丢弃）', () => {
