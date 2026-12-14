@@ -105,6 +105,9 @@ const SUPER_ONLY = new Set([
   'admin.student.cleanupLast', 'admin.student.batches', 'admin.student.resetPasswordBatch',
   'admin.student.setStatusBatch', 'admin.student.rollback', 'admin.student.removeBatch',
   'admin.student.update', 'admin.student.setStatus', 'admin.student.resetPassword', 'admin.student.remove',
+  // 账号申请（2026-12-14）：4 条全是超管（handlers/admin/accountApply.js 逐个 asSuper）
+  'admin.accountApply.config', 'admin.accountApply.saveConfig',
+  'admin.accountApply.applications', 'admin.accountApply.review',
 ]);
 
 /** 唯一免登录入口 */
@@ -151,7 +154,7 @@ const PLAIN_ONLY = new Set([
     admin: baseSeed().admin.map((a) => ({ ...a, lastLoginAt: new Date('2026-01-05T09:00:00+08:00') })),
   });
 
-  eq('管理端路由总数', ADMIN_ROUTES.length, 115);   // 113 → 115：+ GET/PUT /admin/program/slots（栏目播出编排）
+  eq('管理端路由总数', ADMIN_ROUTES.length, 119);   // 113 → 115：+ GET/PUT /admin/program/slots（栏目播出编排）；115 → 119：+ 账号申请 4 条（2026-12-14）
 
   const anonBad = [];
   const plainBad = [];
@@ -188,9 +191,9 @@ const PLAIN_ONLY = new Set([
   ok('匿名调全部路由（除登录）均为 40101', anonBad.length === 0, anonBad.slice(0, 8).join(' | '));
   ok('普管对超管专属路由全部 40301、对其它路由不被误拦', plainBad.length === 0, plainBad.slice(0, 8).join(' | '));
   ok('超管调全部路由均过鉴权', anonLeak.length === 0, anonLeak.slice(0, 8).join(' | '));
-  eq('超管专属 handlerKey 条数', SUPER_ONLY.size, 68);   // 67 → 68：+ admin.program.saveSlots
+  eq('超管专属 handlerKey 条数', SUPER_ONLY.size, 72);   // 67 → 68：+ admin.program.saveSlots；68 → 72：+ 账号申请 4 条（2026-12-14）
   // sweepQueue 一个 key 对应两条路由（/quota/sweep 与 /queue/sweep）→ 66 > 65
-  eq('落在超管专属 handlerKey 上的**路由**条数', ADMIN_ROUTES.filter(([, hk]) => SUPER_ONLY.has(hk)).length, 69);   // 68 → 69
+  eq('落在超管专属 handlerKey 上的**路由**条数', ADMIN_ROUTES.filter(([, hk]) => SUPER_ONLY.has(hk)).length, 73);   // 68 → 69；69 → 73：+ 账号申请 4 条（2026-12-14）
 
   // 权限规范必须**恰好覆盖**路由表。只声明「超管」是不够的 ——
   // 另一半（普管即可）如果只靠「不在 SUPER_ONLY 里」隐式推出，那么

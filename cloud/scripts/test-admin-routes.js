@@ -99,8 +99,9 @@ const modKeyToFile = (key) => key.replace(/\./g, '/') + '.js';
   // 37 → 38：2026-10-31 加 partner.permissions（超管权限分发）
   // 38 → 40：2026-11-07 加 user.clubKey + partner.clubKeys（社团密钥）
   // 40 → 42：2026-11-07 加 user.clubNotice + partner.clubNotice（提报通知）
+  // 42 → 44：2026-12-14 加 user.accountApply + admin.accountApply（学年账号申请）
   // ⚠️ 新增任何 handler 都要同步这两个数字，否则这条会红 —— 它红是**提醒**，不是 bug。
-  eq('REGISTRY 条数（1 system + 13 user + 15 admin + 13 partner）', REG.length, 42);
+  eq('REGISTRY 条数（1 system + 14 user + 16 admin + 13 partner）', REG.length, 44);
 
   // 辅助件必须真的是辅助件（没有被路由引用）
   const routeModKeys = [...new Set(RAW_ROUTES.map(([, hk]) => {
@@ -147,8 +148,8 @@ const modKeyToFile = (key) => key.replace(/\./g, '/') + '.js';
   const systemRoutes = RAW_ROUTES.filter(([, hk]) => hk.startsWith('system.'));
   // ⚠️ 2026-10-29 起有第四种前缀：/partner/**（伙伴端小程序 + admin-web 共用）
   const partnerRoutes = RAW_ROUTES.filter(([k]) => pathOf(k).startsWith('/partner/'));
-  eq('★ admin 路由 115 条（含招新）', adminRoutes.length, 115);   // 112 → 113：+ POST /admin/admin/reset-password/batch；113 → 115：+ 栏目播出编排 get/put slots
-  eq('user 路由 47 条（含招新、社团密钥 4 + 提报 5）', userRoutes.length, 47);
+  eq('★ admin 路由 119 条（含招新）', adminRoutes.length, 119);   // 112 → 113：+ POST /admin/admin/reset-password/batch；113 → 115：+ 栏目播出编排 get/put slots；115 → 119：+ 账号申请 config/applications/review（4 条，2026-12-14）
+  eq('user 路由 50 条（含招新、社团密钥 4 + 提报 5）', userRoutes.length, 50);   // 47 → 50：+ 账号申请 current/apply/query（3 条，2026-12-14）
   eq('system 路由 2 条（/health + /system/init-collections）',
     systemRoutes.map(([k]) => k), ['GET /health', 'POST /system/init-collections']);
   eq('路由总数 = admin + user + system + partner（没有第五种前缀）',

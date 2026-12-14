@@ -38,11 +38,16 @@ const NOW = '2026-11-01T02:00:00.000Z';
 const BODY = '各位老师、同学，早上好。这里是菁悠广播站，本期校园之声为你播报运动会筹备进度。';
 
 function seed() {
+  /**
+   * ⚠️ username 必须与 T 里 sign() 的 username 逐字一致：
+   *    2026-12-11 起 requireAdmin 会拿库里的行跟 token 对账（防 id 复用继承角色），
+   *    对不上就 40101「账号已变更，请重新登录」。这里原来叫 p1/p2/p3，于是整片误红。
+   */
   const admin = [
-    { id: 1, role: 0, nickname: '老师', department: '播音部', dutyRoles: ['播音'] },
-    { id: 2, role: 1, nickname: '社干', department: '播音部', dutyRoles: ['播音'] },
-    { id: 3, role: 2, nickname: '站员甲', department: '编辑部', dutyRoles: ['编辑'] },
-  ].map((a) => ({ _id: `a${a.id}`, username: `p${a.id}`, status: 1, ...a }));
+    { id: 1, role: 0, username: 'root', nickname: '老师', department: '播音部', dutyRoles: ['播音'] },
+    { id: 2, role: 1, username: 'mgr', nickname: '社干', department: '播音部', dutyRoles: ['播音'] },
+    { id: 3, role: 2, username: 'member', nickname: '站员甲', department: '编辑部', dutyRoles: ['编辑'] },
+  ].map((a) => ({ _id: `a${a.id}`, status: 1, ...a }));
 
   const draft = (id, personId, status, title) => ({
     _id: `d${id}`,

@@ -48,9 +48,20 @@ async function check(name, run) {
   try { await run(); console.log('OK   ' + name); }
   catch (error) { failed++; console.log('FAIL ' + name + ' :: ' + error.message); }
 }
-const seed = () => H.reset({ submit: [
-  { _id: 'song', id: 1, type: 1 }, { _id: 'article', id: 2, type: 2 },
-] });
+/**
+ * ⚠️ admin 两行必须有：2026-12-11 起「删除即失效」—— 入口 index.js 会按 token 里的 id
+ *    回查 `admin` 表，查不到就 40101「账号已删除」。没有种子行时这里一律 40101，
+ *    断言会误读成「DELETE 确认没穿过去」。
+ */
+const seed = () => H.reset({
+  admin: [
+    { _id: 'ad1', id: 1, username: 'root', nickname: '超管', role: 0, status: 1 },
+    { _id: 'ad2', id: 2, username: 'member', nickname: '普管', role: 1, status: 1 },
+  ],
+  submit: [
+    { _id: 'song', id: 1, type: 1 }, { _id: 'article', id: 2, type: 2 },
+  ],
+});
 
 (async () => {
   seed();

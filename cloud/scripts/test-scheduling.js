@@ -261,14 +261,24 @@ const byId = (id) => subs().find((r) => Number(r.id) === Number(id));
     dry.actions.find((a) => a.action === 'WAITING').cost === null);
 
   /* ══════════════════ F. 周状态推进 ══════════════════ */
-  section('F. initialAllocate · 周状态 → SCHEDULING');
+  section('F. initialAllocate · 周状态 → SCHEDULING（点播截止之后才允许）');
 
   reset({
     system_setting: kv({ song_slot_capacity: '1' }),
     submit: [doc({ id: 1, want: S1 })],
   });
+  // ⚠️ 2026-12-10 与 src 同步改了口径：**点播截止之后**才推 SCHEDULING。
+  //    原来是无条件推 —— 一条审核通过的点歌就能把 DRAFT 的周冻成「排期中」
+  //    （SCHEDULING 属 ANCHOR_FROZEN_STATUS，锚点不再跟随配置）。
+  //    WEEK_MS 是下一周，applicationEndAt 还没到，所以这里**应该仍是 DRAFT**。
   await sched.initialAllocate(WEEK_MS);
-  eq('F1 有落座 → 周 SCHEDULING', weeks()[0].status, sched.WEEK_STATUS.SCHEDULING);
+  eq('F1 未到点播截止 → 周仍 DRAFT（落座不再推成排期中）', weeks()[0].status, sched.WEEK_STATUS.DRAFT);
+
+  // 把 now 拨到点播截止之后，同一周才该进 SCHEDULING
+  const f1EndMs = +new Date(weeks()[0].applicationEndAt);
+  ok('F1a 周行带点播截止时刻', Number.isFinite(f1EndMs) && f1EndMs > 0, String(weeks()[0].applicationEndAt));
+  await sched.initialAllocate(WEEK_MS, { now: f1EndMs + 60000 });
+  eq('F1b 点播截止之后 → 周 SCHEDULING', weeks()[0].status, sched.WEEK_STATUS.SCHEDULING);
   ok('F2 周行用业务键当 _id', /^week:\d{4}-\d{2}-\d{2}$/.test(String(weeks()[0]._id)), weeks()[0]._id);
   eq('F3 周行同时有数字 id', Number.isInteger(Number(weeks()[0].id)), true);
 
