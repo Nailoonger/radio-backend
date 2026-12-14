@@ -192,11 +192,30 @@ function application(body, config) {
   };
 }
 
-/** 登录名：入学年份 + 班级号 + 班内序号，与名册导入同一条规则 */
+/**
+ * 登录名：入学年份 + 班级号 + 班内序号，**与名册导入逐字同一条规则**。
+ *
+ * ⚠️⚠️ 班级和序号必须**补零到两位**（2026-12-14 陛下问「1 号会不会识别成 01」，查出这里原来是错的）。
+ *    名册侧 `roster.js#normalizePart` 是 `String(n).padStart(2,'0')`，于是名册里 3 班 1 号 = `20260301`。
+ *    这边原来只抽数字不补零，会拼出 `202631` —— 跟名册**不是一个号**：
+ *      · 审核通过时查不到名册里那个人，凭空多建一份账号；
+ *      · 学生按名册发的学号 `20260301` 登录不进（我们建的是 202631）；
+ *      · `sidMismatch` 还会把每条都标成「学号对不上」。
+ *    这个 bug 只在「序号或班级是个位数」时暴露 —— 也就是绝大多数人。
+ */
 function digitsOf(value) { return String(value === undefined || value === null ? '' : value).replace(/\D/g, ''); }
+function pad2(value) {
+  const d = digitsOf(value);
+  if (!d) return '';
+  const n = parseInt(d, 10);
+  return Number.isFinite(n) ? String(n).padStart(2, '0') : d;
+}
 function usernameOf(rec) {
-  const u = digitsOf(rec.grade) + digitsOf(rec.cls) + digitsOf(rec.seat);
-  return u || '';
+  const grade = digitsOf(rec.grade);   // 4 位年份，application() 已校验
+  const cls = pad2(rec.cls);
+  const seat = pad2(rec.seat);
+  if (!grade || !cls || !seat) return '';
+  return `${grade}${cls}${seat}`;
 }
 function displayClass(cls) {
   const d = digitsOf(cls);

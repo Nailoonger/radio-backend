@@ -174,7 +174,7 @@ const GOOD = { name: '李述祥', grade: '2026', cls: '3 班', seat: '27', sid: 
   eq('超管通过 → 0', r.code, 0);
   eq('通过 1 条', r.data.pass, 1);
   db = H.dump();
-  const created = (db.user || []).filter((u) => u.username === '2026327');
+  const created = (db.user || []).filter((u) => u.username === '20260327');
   eq('建出了账号', created.length, 1);
   eq('账号已启用', Number(created[0].status), 1);
   ok('初始密码不是明文', created[0].password && created[0].password.indexOf('user') !== 0);
@@ -182,20 +182,42 @@ const GOOD = { name: '李述祥', grade: '2026', cls: '3 班', seat: '27', sid: 
 
   r = await query(code3);
   eq('通过后查询', r.data.status, 'pass');
-  eq('通过后给出登录名', r.data.username, '2026327');
+  eq('通过后给出登录名', r.data.username, '20260327');
 
   // 再通过一次：不能重复建号
   r = await review({ ids: [appId], action: 'pass' });
   eq('重复审核被跳过', r.data.skipped.length, 1);
-  eq('账号还是一个', H.dump().user.filter((u) => u.username === '2026327').length, 1);
+  eq('账号还是一个', H.dump().user.filter((u) => u.username === '20260327').length, 1);
 
   // 已有同名账号 → 只绑定不重建
-  H.reset({ ...seed(), user: [{ _id: 'u9', id: 9, username: '2026327', status: 1, pwdChangedAt: null }] });
+  H.reset({ ...seed(), user: [{ _id: 'u9', id: 9, username: '20260327', status: 1, pwdChangedAt: null }] });
   r = await apply(GOOD);
   list = await listApps({ status: 'pending' });
   r = await review({ ids: [list.data.list[0].id], action: 'pass' });
   eq('已有账号 → 通过', r.data.pass, 1);
   eq('没多建账号', H.dump().user.length, 1);
+
+  /* ═══════════ ⑥b 登录名补零（1 号必须变 01） ═══════════ */
+  section('⑥b 登录名与名册同口径（班级/序号补两位）');
+  // 名册侧 roster.js#normalizePart 是 padStart(2,'0')，3 班 1 号 = 20260301。
+  // 这边原来只抽数字不补零 → 202631，跟名册根本不是一个号：查不到人、凭空建号、
+  // 学生拿名册发的学号还登不进去。2026-12-14 陛下问「1 号会不会识别成 01」时揪出来的。
+  const { usernameOf } = require(path.join(API, 'services', 'accountApplyForm'));
+  eq('3 班 1 号 → 20260301', usernameOf({ grade: '2026', cls: '3 班', seat: '1' }), '20260301');
+  eq('3 班 27 号 → 20260327', usernameOf({ grade: '2026', cls: '3 班', seat: '27' }), '20260327');
+  eq('12 班 5 号 → 20261205', usernameOf({ grade: '2026', cls: '12 班', seat: '5' }), '20261205');
+  eq('已经写了 01 的不重复补', usernameOf({ grade: '2026', cls: '03', seat: '01' }), '20260301');
+  eq('100 号不截断 → 202603100', usernameOf({ grade: '2026', cls: '3 班', seat: '100' }), '202603100');
+
+  // 端到端：真的走一遍提交 → 通过 → 看库里建出来叫什么
+  H.reset(seed());
+  r = await apply({ name: '李述祥', grade: '2026', cls: '3 班', seat: '1' });
+  eq('1 号提交 → 0', r.code, 0);
+  list = await listApps({ status: 'pending' });
+  r = await review({ ids: [list.data.list[0].id], action: 'pass' });
+  eq('1 号通过', r.data.pass, 1);
+  eq('库里建出来的就是 20260301', H.dump().user.filter((u) => u.username === '20260301').length, 1);
+  eq('没有建出 6 位的 202631', H.dump().user.filter((u) => u.username === '202631').length, 0);
 
   /* ═══════════ ⑦ 批量拒绝 ═══════════ */
   section('⑦ 批量拒绝');
