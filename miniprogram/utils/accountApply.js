@@ -95,8 +95,9 @@ function validate(fields, values) {
       if ((f.opts || []).indexOf(v) < 0) return '「' + f.label + '」的选项不对';
     }
   }
+  // 学号固定 8 位（入学年份 4 + 班级 2 + 班内序号 2），跟服务端同一条闸
   const sid = String(values.sid || '').trim();
-  if (sid && !/^\d{6,20}$/.test(sid)) return '学号应为 6~20 位数字';
+  if (sid && !/^\d{8}$/.test(sid)) return '学号是固定 8 位数字，请照学籍填';
   return null;
 }
 

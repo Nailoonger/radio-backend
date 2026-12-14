@@ -174,14 +174,28 @@ function application(body, config) {
   });
 
   const get = (k) => String(answers[k] === undefined ? '' : answers[k] || '').trim();
+  /**
+   * ⚠️ **学号固定 8 位**（2026-12-14 陛下明确）＝ 入学年份 4 位 + 班级 2 位 + 班内序号 2 位。
+   *    所以这三段都得死守：年级 4 位、班级 1~99、序号 1~99（超过 99 就拼不出 8 位了，
+   *    名册侧 `CLASS_MAX/SEAT_MAX` 也是 99，两边同口径）。
+   *    `cls` / `seat` 可以是「3 班」「03」这种带字的写法，只认里面那串数字。
+   */
   const sid = get('sid');
-  if (sid && !/^\d{6,20}$/.test(sid)) bad('学号应为 6~20 位数字');
+  if (sid && !/^\d{8}$/.test(sid)) bad('学号是固定 8 位数字，请照学籍填');
   const seat = get('seat');
-  if (seat && !/^\d{1,4}$/.test(seat)) bad('班内序号应为 1~4 位数字');
+  if (seat) {
+    if (!/^\d{1,2}$/.test(seat)) bad('班内序号应为 1~99 的数字');
+    if (Number(seat) < 1) bad('班内序号应为 1~99 的数字');
+  }
+  const cls = get('cls');
+  if (cls) {
+    const cn = String(cls).replace(/\D/g, '');
+    if (!cn || Number(cn) < 1 || Number(cn) > 99) bad('班级应为 1~99 的数字');
+  }
   const grade = get('grade');
   if (grade && !/^\d{4}$/.test(grade)) bad('入学年份应为 4 位年份');
   return {
-    name: get('name'), grade, cls: get('cls'), seat, sid,
+    name: get('name'), grade, cls, seat, sid,
     // 自定义问题的答案单独放一层，系统问题不缺字段、也不跟列名混
     answers: Object.keys(answers).filter((k) => !SYS_KEYS.includes(k)).reduce((acc, k) => {
       const v = answers[k];
@@ -215,7 +229,9 @@ function usernameOf(rec) {
   const cls = pad2(rec.cls);
   const seat = pad2(rec.seat);
   if (!grade || !cls || !seat) return '';
-  return `${grade}${cls}${seat}`;
+  const u = `${grade}${cls}${seat}`;
+  // 出口再兜一道：学号固定 8 位，拼出来不是 8 位就是脏值（班级/序号超 99 的情况）
+  return /^\d{8}$/.test(u) ? u : '';
 }
 function displayClass(cls) {
   const d = digitsOf(cls);

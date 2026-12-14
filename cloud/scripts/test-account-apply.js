@@ -70,7 +70,7 @@ const saveCfg = (body, token) => call('PUT', '/admin/account-apply/config', body
 const listApps = (query_, token) => call('GET', '/admin/account-apply/applications', query_, token || T_SUPER);
 const review = (body, token) => call('PUT', '/admin/account-apply/applications/review', body, token || T_SUPER);
 
-const GOOD = { name: '李述祥', grade: '2026', cls: '3 班', seat: '27', sid: '202630327', x1: '住宿' };
+const GOOD = { name: '李述祥', grade: '2026', cls: '3 班', seat: '27', sid: '20260327', x1: '住宿' };
 
 (async () => {
   /* ═══════════ ① 未开放时学生看到什么 ═══════════ */
@@ -165,7 +165,7 @@ const GOOD = { name: '李述祥', grade: '2026', cls: '3 班', seat: '27', sid: 
   let list = await listApps({ status: 'pending' });
   eq('待审核 1 条', list.data.counts.pending, 1);
   const appId = list.data.list[0].id;
-  eq('列表能看见学号', list.data.list[0].sid, '202630327');
+  eq('列表能看见学号', list.data.list[0].sid, '20260327');
 
   r = await review({ ids: [appId], action: 'pass' }, T_MGR);
   eq('社干审核 → 40301', r.code, 40301);
@@ -207,7 +207,9 @@ const GOOD = { name: '李述祥', grade: '2026', cls: '3 班', seat: '27', sid: 
   eq('3 班 27 号 → 20260327', usernameOf({ grade: '2026', cls: '3 班', seat: '27' }), '20260327');
   eq('12 班 5 号 → 20261205', usernameOf({ grade: '2026', cls: '12 班', seat: '5' }), '20261205');
   eq('已经写了 01 的不重复补', usernameOf({ grade: '2026', cls: '03', seat: '01' }), '20260301');
-  eq('100 号不截断 → 202603100', usernameOf({ grade: '2026', cls: '3 班', seat: '100' }), '202603100');
+  // 学号固定 8 位（陛下 2026-12-14 明确）⇒ 超过 99 号根本拼不出合法学号，出口必须吐空
+  eq('100 号拼不出 8 位 → 空', usernameOf({ grade: '2026', cls: '3 班', seat: '100' }), '');
+  eq('100 班同样拼不出 → 空', usernameOf({ grade: '2026', cls: '100 班', seat: '7' }), '');
 
   // 端到端：真的走一遍提交 → 通过 → 看库里建出来叫什么
   H.reset(seed());
@@ -218,6 +220,14 @@ const GOOD = { name: '李述祥', grade: '2026', cls: '3 班', seat: '27', sid: 
   eq('1 号通过', r.data.pass, 1);
   eq('库里建出来的就是 20260301', H.dump().user.filter((u) => u.username === '20260301').length, 1);
   eq('没有建出 6 位的 202631', H.dump().user.filter((u) => u.username === '202631').length, 0);
+
+  // 学号固定 8 位：手填的学号（只做核对用）位数不对就直接拒，别让它进库
+  r = await apply({ ...GOOD, sid: '2026032' });
+  eq('学号 7 位 → 40001', r.code, 40001);
+  r = await apply({ ...GOOD, sid: '202603270' });
+  eq('学号 9 位 → 40001', r.code, 40001);
+  r = await apply({ ...GOOD, sid: '' });
+  eq('学号留空可以（本来选填）', r.code, 0);
 
   /* ═══════════ ⑦ 批量拒绝 ═══════════ */
   section('⑦ 批量拒绝');
