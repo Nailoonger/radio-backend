@@ -1,0 +1,182 @@
+<view class="page">
+  <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+  <view class="navbar">
+    <view class="navbar-back" bindtap="goBack" hover-class="pressed" aria-label="返回"><view class="chev-l"></view></view>
+    <view class="navbar-title">{{scr === 'form' ? '填写申请信息' : (scr === 'success' ? '提交成功' : (scr === 'query' ? '查询进度' : '账号申请'))}}</view>
+    <view class="navbar-spacer"></view>
+  </view>
+
+  <view class="loading" wx:if="{{loading}}">加载中……</view>
+
+  <view class="body" wx:elif="{{err}}">
+    <view class="card stack gap">
+      <view class="t-sub">{{err}}</view>
+      <button class="btn btn-primary btn-block" bindtap="loadConfig">重试</button>
+    </view>
+  </view>
+
+  <!-- ═══════════ ① 须知 ═══════════ -->
+  <block wx:elif="{{scr === 'notice'}}">
+    <view class="body notice-body">
+      <view class="nhead">
+        <view class="nh-t">账号申请须知</view>
+        <view class="nh-s">读完并滑到末尾才能进入填写。申请期{{open ? '进行中' : '未开放'}}<text wx:if="{{open}}">，{{windowText}}</text>。</view>
+      </view>
+
+      <scroll-view id="noticeScroll" class="nscroll" scroll-y lower-threshold="60" bindscrolltolower="onNoticeLower">
+        <view id="noticeInner" class="ninner">
+          <view class="nsec">
+            <view class="ns-h">一、必须实名</view>
+            <view class="ns-p">姓名、入学年份、班级、班内序号必须与学籍一致。填别人名字、借别人身份来申请，一律驳回并记录。</view>
+          </view>
+          <view class="nsec">
+            <view class="ns-h">二、一人一号</view>
+            <view class="ns-p">每人只能有一个账号。已有账号的同学不用再申请；忘了密码找广播站重置，别重复申请。</view>
+          </view>
+          <view class="nsec">
+            <view class="ns-h">三、建号规则</view>
+            <view class="ns-p">账号就是你的学号（入学年份 + 班级号 + 班内序号）。初始密码是 <text class="mono">user</text> 加学号，第一次登录会强制改密码。</view>
+          </view>
+          <view class="nsec">
+            <view class="ns-h">四、验证码</view>
+            <view class="ns-p">提交后会给你四位数字验证码，是查进度的唯一凭据。请自己记下，不要发给别人；丢了就在申请期内重新提交一次。</view>
+          </view>
+          <view class="nsec">
+            <view class="ns-h">五、审核</view>
+            <view class="ns-p">管理员会拿你填的信息和学校名册逐条核对。通过后账号立刻可用；不通过不会说明理由，信息填错的可以重新提交。</view>
+          </view>
+          <view class="nsec">
+            <view class="ns-h">六、信息保护</view>
+            <view class="ns-p">申请信息只用于本次账号核验，不公开、不用于其它用途。申请期结束后未审的申请自动失效。</view>
+          </view>
+          <view class="nwarn">我已了解：提交虚假信息或冒用他人身份，后果自负。</view>
+          <view class="nmore">—— 已到须知末尾 ——</view>
+        </view>
+      </scroll-view>
+
+      <view class="agree {{agreed ? 'on' : ''}} {{noticeEnd ? '' : 'dis'}}" bindtap="toggleAgree" hover-class="pressed">
+        <view class="abox {{agreed ? 'on' : ''}}"></view>
+        <view class="atxt">我已完整阅读并同意上述须知，承诺所填信息真实，为本人申请</view>
+      </view>
+
+      <button class="btn btn-primary btn-block" bindtap="toForm" disabled="{{!agreed || !open}}">
+        {{open ? '开始填写' : closedText}}
+      </button>
+
+      <view class="qlink" bindtap="toQuery" hover-class="pressed">已经提交过？凭四位验证码查进度 ›</view>
+    </view>
+  </block>
+
+  <!-- ═══════════ ② 表单 ═══════════ -->
+  <block wx:elif="{{scr === 'form'}}">
+    <scroll-view class="body fbody" scroll-y>
+      <view class="fhead">{{open ? '信息照学籍填，提交后不能自己改。' : closedText}}</view>
+
+      <view class="fitem" wx:for="{{fields}}" wx:key="k" wx:for-index="fi">
+        <view class="flabel">
+          <text>{{item.label}}</text>
+          <text wx:if="{{item.required}}" class="req">*</text>
+          <text wx:else class="otag">选填</text>
+        </view>
+
+        <picker wx:if="{{item.type === 'select'}}" mode="selector" range="{{item.optsText}}" data-i="{{fi}}" bindchange="onSelect" disabled="{{!open}}">
+          <view class="pick {{item.value ? '' : 'ph'}}">
+            <text>{{item.value ? item.value : '请选择'}}</text>
+            <view class="chev-d"></view>
+          </view>
+        </picker>
+
+        <view wx:elif="{{item.type === 'radio' || item.type === 'checkbox'}}" class="opts">
+          <view
+            class="opt {{o.on ? 'on' : ''}}"
+            wx:for="{{item.opts}}" wx:for-item="o" wx:for-index="oi" wx:key="label"
+            data-i="{{fi}}" data-oi="{{oi}}" bindtap="onPick" hover-class="pressed"
+          >
+            <view class="mark {{item.type === 'radio' ? 'rd' : 'sq'}}"></view>
+            <text class="otxt">{{o.label}}</text>
+          </view>
+        </view>
+
+        <input
+          wx:else
+          class="input"
+          type="{{item.type === 'number' ? 'number' : 'text'}}"
+          value="{{item.value}}"
+          placeholder="{{item.placeholder}}"
+          placeholder-class="ph"
+          disabled="{{!open}}"
+          data-i="{{fi}}"
+          bindinput="onInput"
+        />
+
+        <view wx:if="{{item.hint}}" class="fhint">{{item.hint}}</view>
+        <view wx:if="{{item.type === 'checkbox' && item.pickedText}}" class="fhint">已选：{{item.pickedText}}</view>
+      </view>
+
+      <view class="ferr" wx:if="{{formErr}}">{{formErr}}</view>
+      <button class="btn btn-primary btn-block" bindtap="onSubmit" disabled="{{submitting || !open}}">
+        {{submitting ? '提交中……' : '提交申请'}}
+      </button>
+      <view class="fnote">提交后会给一个四位验证码，凭它查进度。同一个人重复提交只保留最新一条，验证码不变。</view>
+    </scroll-view>
+  </block>
+
+  <!-- ═══════════ ③ 提交成功 ═══════════ -->
+  <block wx:elif="{{scr === 'success'}}">
+    <view class="body">
+      <view class="okhead">
+        <view class="okdot"></view>
+        <view class="okt">{{repeated ? '已经提交过了' : '申请已提交'}}</view>
+        <view class="oks">{{repeated ? '你之前交过一份，内容已按这次更新，验证码不变。' : '请耐心等待管理员核实。'}}</view>
+      </view>
+
+      <view class="codecard">
+        <view class="cc-k">你的四位验证码</view>
+        <view class="cc-row">
+          <view class="cc-cell" wx:for="{{resultCells}}" wx:key="i">{{item.ch}}</view>
+        </view>
+        <view class="cc-s">截图或抄下来。查进度只认这四位，丢了就在申请期内重新提交一次。</view>
+        <button class="btn btn-ghost cc-copy" bindtap="copyCode">复制验证码</button>
+      </view>
+
+      <button class="btn btn-primary btn-block" bindtap="toQuery">去查进度</button>
+      <view class="qlink" bindtap="goBack" hover-class="pressed">返回</view>
+    </view>
+  </block>
+
+  <!-- ═══════════ ④ 查进度 ═══════════ -->
+  <block wx:else>
+    <view class="body">
+      <view class="qhead">输入提交时拿到的四位验证码</view>
+
+      <view class="qwrap">
+        <view class="qgrid">
+          <view class="qcell {{item.on ? 'on' : ''}}" wx:for="{{qCells}}" wx:key="i">{{item.ch}}</view>
+        </view>
+        <input class="qinput" type="number" maxlength="4" value="{{codeInput}}" bindinput="onCodeInput" />
+      </view>
+
+      <view class="ferr" wx:if="{{qErr}}">{{qErr}}</view>
+
+      <button class="btn btn-primary btn-block" bindtap="doQuery" disabled="{{qLoading}}">
+        {{qLoading ? '查询中……' : '查询'}}
+      </button>
+
+      <view class="qres" wx:if="{{qRes}}">
+        <view class="qr-top">
+          <view class="qr-name">{{qRes.name}}</view>
+          <view class="qtag {{qRes.status}}">{{qRes.statusText}}</view>
+        </view>
+        <view class="qr-line"><text class="qr-k">入学年份 · 班级</text><text class="qr-v">{{qRes.grade}} 年 · {{qRes.cls}}</text></view>
+        <view class="qr-line"><text class="qr-k">班内序号</text><text class="qr-v">{{qRes.seat}}</text></view>
+        <view class="qr-line" wx:if="{{qRes.username}}"><text class="qr-k">登录学号</text><text class="qr-v mono">{{qRes.username}}</text></view>
+        <view class="qr-tip" wx:if="{{qRes.status === 'pending'}}">管理员还没审到这一条，请耐心等待（一般 3 个工作日内）。</view>
+        <view class="qr-tip" wx:if="{{qRes.status === 'pass'}}">账号已开通：用学号登录，初始密码是 user 加学号，首次登录会要求改密。</view>
+        <view class="qr-tip" wx:if="{{qRes.status === 'reject'}}">本次申请未通过。信息填错的，可以在申请期内重新提交一次。</view>
+        <view class="qr-tip" wx:if="{{qRes.status === 'expired'}}">申请期已结束还没审到这一条，本次申请失效了。下期再申请。</view>
+      </view>
+
+      <view class="qlink" bindtap="backToNotice" hover-class="pressed">‹ 回到须知</view>
+    </view>
+  </block>
+</view>

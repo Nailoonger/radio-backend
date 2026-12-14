@@ -28,6 +28,11 @@ const USER_ROUTES = [
   ['PUT /user/club-notice/:id', 'user.clubNotice.update'],
   ['POST /user/club-notice/:id/withdraw', 'user.clubNotice.withdraw'],
 
+  // 账号申请（学生侧，2026-12-14）：不需要登录 —— 没账号的人正是来申请的
+  ['GET /user/account-apply/current', 'user.accountApply.current'],
+  ['POST /user/account-apply/apply', 'user.accountApply.apply'],
+  ['POST /user/account-apply/query', 'user.accountApply.query'],
+
   ['GET /user/recruitment/current', 'user.recruitment.current'],
   ['POST /user/recruitment/apply', 'user.recruitment.apply'],
   ['POST /user/recruitment/query', 'user.recruitment.query'],
@@ -196,6 +201,11 @@ const ADMIN_ROUTES = [
   ['DELETE /admin/admin/:id', 'admin.adminMgr.remove'],
 
   // ---- 学生账号 ----
+  // 账号申请（2026-12-14）：申请期与表单配置 / 本期申请列表 / 批量通过拒绝（全部仅超管）
+  ['GET /admin/account-apply/config', 'admin.accountApply.config'],
+  ['PUT /admin/account-apply/config', 'admin.accountApply.saveConfig'],
+  ['GET /admin/account-apply/applications', 'admin.accountApply.applications'],
+  ['PUT /admin/account-apply/applications/review', 'admin.accountApply.review'],
   ['POST /admin/student/import/preview', 'admin.student.importPreview'],
   ['POST /admin/student/import/commit', 'admin.student.importCommit'],
   ['GET /admin/student/template', 'admin.student.template'],

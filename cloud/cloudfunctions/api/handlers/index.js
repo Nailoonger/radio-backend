@@ -41,6 +41,8 @@ const REGISTRY = {
   'user.submit': () => require('./user/submit'),
   'user.switch': () => require('./user/switch'),
   'user.recruitment': () => require('./user/recruitment'),
+  // 账号申请（学生侧，2026-12-14）：申请期 / 提交 / 凭四位码查进度。不需要登录。
+  'user.accountApply': () => require('./user/accountApply'),
   // 社团密钥（学生侧，2026-11-07）：输入密钥换票据 / 凭票据换社团 / 换本社团头像
   'user.clubKey': () => require('./user/clubKey'),
   // 社团提报通知（学生侧，2026-11-07）：提报 / 我的提交 / 进度 / 未审修改 / 撤回
@@ -62,6 +64,8 @@ const REGISTRY = {
   'admin.student': () => require('./admin/student'),
   'admin.submit': () => require('./admin/submit'),
   'admin.recruitment': () => require('./admin/recruitment'),
+  // 账号申请（管理侧，2026-12-14）：申请期与表单配置 / 本期申请列表 / 批量通过拒绝。仅超管。
+  'admin.accountApply': () => require('./admin/accountApply'),
 
   // ---- 伙伴端（2026-10-27）----
   // 与 admin.* 的区别：伙伴端要查「资格」（dutyRoles / department），

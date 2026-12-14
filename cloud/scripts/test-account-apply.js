@@ -1,0 +1,228 @@
+'use strict';
+
+/**
+ * 账号申请（申请期 / 表单配置 / 提交 / 四位码查询 / 批量通过拒绝）—— 真路由 + 真 handler + 内存云库
+ *
+ * 用法（仓库根目录）：
+ *   node cloud/scripts/test-account-apply.js
+ *
+ * ═══════════ 这个套件守什么 ═══════════
+ *   ① **系统问题五项删不掉**：配置里少一项、或把某项设成「不收集」→ 保存必须被拒
+ *   ② **数字区间是服务端闸门**：前端能绕过，99 超过 max 60 必须 40001
+ *   ③ **重复提交保原码**：同一个人本期再交一次，返回的还是原来那串码，库里不多一条
+ *   ④ **四位码查得到、错码查不到**；姓名必须脱敏（李*祥），不能把名册抖出去
+ *   ⑤ **期结束**：不再收新申请；未审的单查询显示「已失效」
+ *   ⑥ **通过 = 建账号**，登录名 = 入学年份+班级号+班内序号；已有同名账号只绑定、不重建
+ *   ⑦ **拒绝不填理由**；且社干调管理接口一律 40301
+ *   ⑧ 查询与提交都有每分钟上限（4 位码可穷举，靠这个 + 全局封顶兜住）
+ */
+
+const assert = require('assert');
+const path = require('path');
+const H = require('./harness');
+
+const API = path.join(__dirname, '..', 'cloudfunctions', 'api');
+const { sign } = require(path.join(API, 'lib', 'auth'));
+
+let checks = 0;
+const eq = (name, got, want) => { assert.deepStrictEqual(got, want, name); checks++; };
+const ok = (name, cond, extra) => { assert.ok(cond, `${name}${extra ? ' :: ' + extra : ''}`); checks++; };
+const section = (t) => console.log(`\n---- ${t} ----`);
+
+const T_SUPER = sign({ id: 1, username: 'p1', role: 0 });
+const T_MGR = sign({ id: 2, username: 'p2', role: 1 });
+
+const FIELDS = [
+  { k: 'name', label: '姓名', type: 'text', mode: 'req', opts: [] },
+  { k: 'grade', label: '入学年份', type: 'select', mode: 'req', opts: ['2026', '2025'] },
+  { k: 'cls', label: '班级', type: 'select', mode: 'req', opts: ['3 班', '4 班'] },
+  { k: 'seat', label: '班内序号', type: 'number', mode: 'req', opts: [], min: 1, max: 60 },
+  { k: 'sid', label: '学号', type: 'text', mode: 'opt', opts: [] },
+  { k: 'x1', label: '是否住宿', type: 'radio', mode: 'opt', opts: ['走读', '住宿'] },
+];
+
+const CFG = (patch = {}) => ({
+  _id: 'config', enabled: true,
+  opensAt: Date.now() - 86400000, closesAt: Date.now() + 86400000,
+  fields: JSON.parse(JSON.stringify(FIELDS)), version: 1, updatedAt: Date.now(),
+  ...patch,
+});
+
+const seed = (cfg) => ({
+  admin: [
+    { _id: 'a1', id: 1, username: 'p1', nickname: '老师', role: 0, status: 1 },
+    { _id: 'a2', id: 2, username: 'p2', nickname: '社干', role: 1, status: 1 },
+  ],
+  account_apply_config: [cfg || CFG()],
+});
+
+let src = 0;
+const call = (method, url, body, token) => {
+  src += 1;
+  H.setOpenid(`t${src}`);
+  return H.call(H.req(method, url, body || {}, token || ''));
+};
+const current = () => call('GET', '/user/account-apply/current');
+const apply = (fields, token) => call('POST', '/user/account-apply/apply', { fields }, token);
+const query = (code) => call('POST', '/user/account-apply/query', { code });
+const adminCfg = (token) => call('GET', '/admin/account-apply/config', {}, token || T_SUPER);
+const saveCfg = (body, token) => call('PUT', '/admin/account-apply/config', body, token || T_SUPER);
+const listApps = (query_, token) => call('GET', '/admin/account-apply/applications', query_, token || T_SUPER);
+const review = (body, token) => call('PUT', '/admin/account-apply/applications/review', body, token || T_SUPER);
+
+const GOOD = { name: '李述祥', grade: '2026', cls: '3 班', seat: '27', sid: '202630327', x1: '住宿' };
+
+(async () => {
+  /* ═══════════ ① 未开放时学生看到什么 ═══════════ */
+  section('① 未开放');
+  H.reset(seed(CFG({ enabled: false })));
+  let r = await current();
+  eq('未开启 → off', r.data.windowState, 'off');
+  ok('问题清单仍下发（可先看要填什么）', r.data.fields.length === 6);
+  r = await apply(GOOD);
+  eq('未开启提交 → 40302', r.code, 40302);
+
+  /* ═══════════ ② 系统问题不能删、不能设成不收集 ═══════════ */
+  section('② 系统问题的约束');
+  H.reset(seed());
+  r = await saveCfg({ enabled: true, opensAt: new Date(Date.now() + 86400000).toISOString(), closesAt: new Date(Date.now() + 172800000).toISOString(), fields: FIELDS.filter((f) => f.k !== 'name'), version: 1 });
+  eq('少一项系统问题 → 拒绝保存', r.code, 40001);
+  ok('错误文案点明是哪一项', /姓名/.test(r.message), r.message);
+
+  const off = JSON.parse(JSON.stringify(FIELDS));
+  off[4].mode = 'off';
+  r = await saveCfg({ enabled: true, opensAt: new Date(Date.now() + 86400000).toISOString(), closesAt: new Date(Date.now() + 172800000).toISOString(), fields: off, version: 1 });
+  eq('学号设成不收集 → 拒绝', r.code, 40001);
+
+  const badRange = JSON.parse(JSON.stringify(FIELDS));
+  badRange[3].min = 50; badRange[3].max = 10;
+  r = await saveCfg({ enabled: true, opensAt: new Date().toISOString(), closesAt: new Date(Date.now() + 86400000).toISOString(), fields: badRange, version: 1 });
+  eq('下限大于上限 → 拒绝', r.code, 40001);
+
+  r = await adminCfg(T_MGR);
+  eq('社干读管理配置 → 40301', r.code, 40301);
+  r = await saveCfg({ enabled: true, opensAt: new Date().toISOString(), closesAt: new Date(Date.now() + 86400000).toISOString(), fields: FIELDS, version: 1 }, T_MGR);
+  eq('社干存配置 → 40301', r.code, 40301);
+
+  /* ═══════════ ③ 数字区间是服务端闸门 ═══════════ */
+  section('③ 数字区间');
+  H.reset(seed());
+  r = await apply({ ...GOOD, seat: '99' });
+  eq('99 超过 60 → 40001', r.code, 40001);
+  ok('文案带区间', /1 ~ 60/.test(r.message), r.message);
+  r = await apply({ ...GOOD, seat: '2.5' });
+  eq('小数 → 拒绝', r.code, 40001);
+  r = await apply({ ...GOOD, seat: '' });
+  eq('必填没填 → 拒绝', r.code, 40001);
+
+  /* ═══════════ ④ 提交 / 重复提交 / 查询 ═══════════ */
+  section('④ 提交与查询');
+  r = await apply(GOOD);
+  eq('正常提交 → 0', r.code, 0);
+  const code1 = r.data.code;
+  ok('四位验证码', /^\d{4}$/.test(code1), code1);
+  eq('首次提交 repeated=false', r.data.repeated, false);
+
+  r = await apply({ ...GOOD, x1: '走读' });
+  eq('同一人重交 → 仍是同一串码', r.data.code, code1);
+  eq('重交标记 repeated', r.data.repeated, true);
+  let db = H.dump();
+  eq('库里只有一条申请', (db.account_apply || []).length, 1);
+  eq('内容已按最新一次覆盖', (db.account_apply || [])[0].answers.x1, '走读');
+
+  r = await query(code1);
+  eq('查询成功', r.code, 0);
+  eq('待审核', r.data.status, 'pending');
+  eq('姓名脱敏', r.data.name, '李*祥');
+  ok('不返回明文验证码', r.data.code === undefined);
+  ok('未通过不返回登录名', !r.data.username);
+
+  r = await query('0000');
+  eq('不存在的码 → 40401', r.code, 40401);
+
+  /* ═══════════ ⑤ 期结束 ═══════════ */
+  section('⑤ 期结束');
+  H.reset(seed(CFG({ closesAt: Date.now() - 1000 })));
+  r = await current();
+  eq('已结束', r.data.windowState, 'closed');
+  r = await apply(GOOD);
+  eq('期外提交 → 40901', r.code, 40901);
+
+  // 期内交上去、期结束还没审 → 查询显示「已失效」，库里仍留 pending 供管理员看历史
+  H.reset(seed());
+  r = await apply(GOOD);
+  const codeExpired = r.data.code;
+  H.store.get('account_apply_config').get('config').closesAt = Date.now() - 1000;
+  r = await query(codeExpired);
+  eq('期后未审 → 已失效', r.data.status, 'expired');
+  eq('失效文案', r.data.statusText, '已失效');
+
+  /* ═══════════ ⑥ 批量通过 = 建账号 ═══════════ */
+  section('⑥ 批量通过');
+  H.reset(seed());
+  r = await apply(GOOD);
+  const code3 = r.data.code;
+  let list = await listApps({ status: 'pending' });
+  eq('待审核 1 条', list.data.counts.pending, 1);
+  const appId = list.data.list[0].id;
+  eq('列表能看见学号', list.data.list[0].sid, '202630327');
+
+  r = await review({ ids: [appId], action: 'pass' }, T_MGR);
+  eq('社干审核 → 40301', r.code, 40301);
+
+  r = await review({ ids: [appId], action: 'pass' });
+  eq('超管通过 → 0', r.code, 0);
+  eq('通过 1 条', r.data.pass, 1);
+  db = H.dump();
+  const created = (db.user || []).filter((u) => u.username === '2026327');
+  eq('建出了账号', created.length, 1);
+  eq('账号已启用', Number(created[0].status), 1);
+  ok('初始密码不是明文', created[0].password && created[0].password.indexOf('user') !== 0);
+  ok('留下一组初始密码哈希', created[0].pwdChangedAt === null || created[0].pwdChangedAt === undefined);
+
+  r = await query(code3);
+  eq('通过后查询', r.data.status, 'pass');
+  eq('通过后给出登录名', r.data.username, '2026327');
+
+  // 再通过一次：不能重复建号
+  r = await review({ ids: [appId], action: 'pass' });
+  eq('重复审核被跳过', r.data.skipped.length, 1);
+  eq('账号还是一个', H.dump().user.filter((u) => u.username === '2026327').length, 1);
+
+  // 已有同名账号 → 只绑定不重建
+  H.reset({ ...seed(), user: [{ _id: 'u9', id: 9, username: '2026327', status: 1, pwdChangedAt: null }] });
+  r = await apply(GOOD);
+  list = await listApps({ status: 'pending' });
+  r = await review({ ids: [list.data.list[0].id], action: 'pass' });
+  eq('已有账号 → 通过', r.data.pass, 1);
+  eq('没多建账号', H.dump().user.length, 1);
+
+  /* ═══════════ ⑦ 批量拒绝 ═══════════ */
+  section('⑦ 批量拒绝');
+  H.reset(seed());
+  r = await apply(GOOD);
+  const code4 = r.data.code;
+  list = await listApps({ status: 'pending' });
+  r = await review({ ids: [list.data.list[0].id], action: 'reject' });
+  eq('拒绝 1 条', r.data.reject, 1);
+  r = await query(code4);
+  eq('查询显示已拒绝', r.data.status, 'reject');
+  ok('拒绝不带理由字段', r.data.reason === undefined && r.data.rejectReason === undefined);
+  eq('拒绝不建账号', (H.dump().user || []).length, 0);
+
+  /* ═══════════ ⑧ 限频 ═══════════ */
+  section('⑧ 限频');
+  H.reset(seed());
+  H.setOpenid('same-source');
+  let last = null;
+  for (let i = 0; i < 9; i += 1) {
+    last = await H.call(H.req('POST', '/user/account-apply/query', { code: '0000' }));
+  }
+  eq('同一来源第 9 次查询 → 40301', last.code, 40301);
+
+  console.log(`\n账号申请：${checks} 项断言通过`);
+})().catch((e) => {
+  console.error('\n失败：', e && e.message);
+  console.error(e && e.stack);
+  process.exit(1);
+});

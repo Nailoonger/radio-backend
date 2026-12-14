@@ -1,0 +1,129 @@
+/* 账号申请（2026-12-14）
+   ⚠️ 只用 app.wxss 的色板变量，不自起颜色。
+   版式：须知是「固定高度可滚区 + 底部同意条」，表单和查询整页滚。 */
+
+.page { background: var(--canvas); }
+
+.gap { gap: 24rpx; }
+.mono { font-family: ui-monospace, Menlo, Consolas, monospace; }
+
+/* ───── 须知 ───── */
+.notice-body { padding: 0 40rpx 40rpx; gap: 24rpx; }
+.nhead { padding: 4rpx 0 8rpx; }
+.nh-t { font-size: 40rpx; font-weight: 650; letter-spacing: -1rpx; }
+.nh-s { margin-top: 12rpx; font-size: 25rpx; color: var(--muted); line-height: 1.6; }
+
+.nscroll { flex: 1; min-height: 0; }
+.ninner { padding: 8rpx 0 24rpx; display: flex; flex-direction: column; gap: 28rpx; }
+.nsec { display: flex; flex-direction: column; gap: 8rpx; }
+.ns-h { font-size: 28rpx; font-weight: 600; color: var(--ink); }
+.ns-p { font-size: 26rpx; color: var(--muted); line-height: 1.7; }
+.nwarn {
+  padding: 24rpx 26rpx; border-radius: var(--r-input);
+  background: var(--parchment); font-size: 25rpx; color: var(--ink-2); line-height: 1.6;
+}
+.nmore { text-align: center; font-size: 23rpx; color: var(--soft); padding: 8rpx 0 4rpx; }
+
+.agree {
+  flex: none; display: flex; align-items: flex-start; gap: 16rpx;
+  padding: 24rpx 26rpx; border-radius: var(--r-input); background: var(--parchment);
+}
+.agree.dis { opacity: .55; }
+.agree.on { background: var(--accent-tint); }
+.abox {
+  width: 34rpx; height: 34rpx; flex: none; margin-top: 2rpx;
+  border: 3rpx solid var(--soft); border-radius: 8rpx; background: var(--canvas);
+}
+.abox.on { border-color: var(--accent); background: var(--accent); }
+.atxt { flex: 1; font-size: 25rpx; color: var(--ink-2); line-height: 1.55; }
+
+.qlink { text-align: center; font-size: 25rpx; color: var(--accent); padding: 18rpx 0 4rpx; }
+
+/* ───── 表单 ───── */
+.fbody { padding: 0 40rpx 60rpx; gap: 0; }
+.fhead { font-size: 25rpx; color: var(--muted); line-height: 1.6; padding: 4rpx 0 26rpx; }
+.fitem { display: flex; flex-direction: column; gap: 12rpx; margin-bottom: 30rpx; }
+.flabel { display: flex; align-items: center; gap: 8rpx; font-size: 26rpx; color: var(--ink-2); }
+.req { color: var(--red-fg); font-size: 26rpx; }
+.otag {
+  font-size: 21rpx; color: var(--muted); background: var(--parchment);
+  padding: 2rpx 10rpx; border-radius: 6rpx;
+}
+
+.input, .pick {
+  width: 100%; height: 92rpx; box-sizing: border-box;
+  border: 2rpx solid var(--hairline); border-radius: var(--r-input);
+  padding: 0 26rpx; font-size: 30rpx; color: var(--ink); background: var(--canvas);
+}
+.input { display: flex; align-items: center; }
+.pick { display: flex; align-items: center; justify-content: space-between; }
+.pick.ph, .ph { color: var(--soft); }
+.chev-d {
+  width: 16rpx; height: 16rpx; flex: none;
+  border-right: 3rpx solid var(--soft); border-bottom: 3rpx solid var(--soft);
+  transform: rotate(45deg); margin-top: -6rpx;
+}
+
+.opts { display: flex; flex-direction: column; gap: 14rpx; }
+.opt {
+  display: flex; align-items: center; gap: 16rpx;
+  height: 84rpx; padding: 0 24rpx; border-radius: var(--r-input);
+  background: var(--parchment); border: 2rpx solid transparent;
+}
+.opt.on { background: var(--accent-tint); border-color: var(--accent); }
+.mark { width: 30rpx; height: 30rpx; flex: none; border: 3rpx solid var(--soft); background: var(--canvas); }
+.mark.rd { border-radius: 50%; }
+.mark.sq { border-radius: 8rpx; }
+.opt.on .mark { border-color: var(--accent); }
+.opt.on .mark.rd { background: var(--accent); box-shadow: inset 0 0 0 6rpx var(--canvas); }
+.opt.on .mark.sq { background: var(--accent); }
+.otxt { font-size: 28rpx; color: var(--ink-2); }
+
+.fhint { font-size: 23rpx; color: var(--muted); padding-left: 6rpx; }
+.ferr { font-size: 25rpx; color: var(--red-fg); padding: 6rpx 0 14rpx; }
+.fnote { margin-top: 22rpx; font-size: 23rpx; color: var(--muted); line-height: 1.6; }
+
+/* ───── 提交成功 ───── */
+.okhead { display: flex; flex-direction: column; align-items: center; gap: 12rpx; padding: 40rpx 0 26rpx; }
+.okdot { width: 20rpx; height: 20rpx; border-radius: 50%; background: var(--green-fg); }
+.okt { font-size: 38rpx; font-weight: 650; letter-spacing: -1rpx; }
+.oks { font-size: 26rpx; color: var(--muted); }
+
+.codecard { background: var(--parchment); border-radius: var(--r-card); padding: 40rpx 32rpx; display: flex; flex-direction: column; align-items: center; gap: 22rpx; }
+.cc-k { font-size: 25rpx; color: var(--muted); }
+.cc-row { display: flex; gap: 18rpx; }
+.cc-cell {
+  width: 96rpx; height: 118rpx; border-radius: 16rpx; background: var(--canvas);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 56rpx; font-weight: 650; color: var(--ink); font-variant-numeric: tabular-nums;
+}
+.cc-s { font-size: 23rpx; color: var(--muted); line-height: 1.6; text-align: center; }
+.cc-copy { margin-top: 6rpx; color: var(--accent); border: 2rpx solid var(--accent); font-size: 26rpx; padding: 14rpx 40rpx; }
+
+/* ───── 查进度 ───── */
+.qhead { font-size: 26rpx; color: var(--muted); text-align: center; padding: 30rpx 0 26rpx; }
+.qwrap { position: relative; }
+.qgrid { display: flex; gap: 18rpx; justify-content: center; }
+.qcell {
+  width: 132rpx; height: 148rpx; border-radius: 20rpx; background: var(--parchment);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 60rpx; font-weight: 650; color: var(--ink); font-variant-numeric: tabular-nums;
+}
+.qcell.on { background: var(--accent-tint); }
+.qinput {
+  position: absolute; left: 0; top: 0; width: 100%; height: 148rpx;
+  opacity: 0; color: transparent; caret-color: transparent; font-size: 1px;
+}
+
+.qres { margin-top: 30rpx; background: var(--parchment); border-radius: var(--r-card); padding: 32rpx; display: flex; flex-direction: column; gap: 18rpx; }
+.qr-top { display: flex; align-items: center; justify-content: space-between; }
+.qr-name { font-size: 34rpx; font-weight: 650; }
+.qtag { font-size: 23rpx; padding: 4rpx 16rpx; border-radius: 999rpx; background: var(--canvas); color: var(--muted); }
+.qtag.pending { color: var(--accent); background: var(--accent-tint); }
+.qtag.pass { color: var(--green-fg); background: var(--green-bg); }
+.qtag.reject { color: var(--red-fg); background: var(--red-bg); }
+.qtag.expired { color: var(--muted); background: var(--canvas); }
+.qr-line { display: flex; align-items: center; justify-content: space-between; font-size: 26rpx; }
+.qr-k { color: var(--muted); }
+.qr-v { color: var(--ink); font-weight: 500; }
+.qr-tip { font-size: 24rpx; color: var(--muted); line-height: 1.65; padding-top: 6rpx; }

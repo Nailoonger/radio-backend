@@ -17,7 +17,8 @@
     "pages/club-code/club-code",
     "pages/club-desk/club-desk",
     "pages/club-new/club-new",
-    "pages/club-notice/club-notice"
+    "pages/club-notice/club-notice",
+    "pages/account-apply/index"
   ],
   "window": {
     "navigationStyle": "custom",

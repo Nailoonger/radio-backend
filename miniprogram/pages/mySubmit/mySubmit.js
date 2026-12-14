@@ -25,7 +25,8 @@ function bucketOf(status) {
 
 Page({
   data: {
-    tabMotion: '',
+    // 冷启动首帧就从这个类开始播（0 → 1）——写成 '' 会先全亮一帧再掉到 0，那一下就是闪
+    tabMotion: 'tab-in-a',
     statusBarHeight: 20,
     navBarHeight: 44,
     userInfo: {},
@@ -324,6 +325,11 @@ Page({
 
   goRecruitment() {
     wx.navigateTo({ url: '/pages/recruitment/index' });
+  },
+
+  /** 账号申请（2026-12-14）：没账号的人从这儿进，进去先看须知 */
+  goAccountApply() {
+    wx.navigateTo({ url: '/pages/account-apply/index' });
   },
 
   /**

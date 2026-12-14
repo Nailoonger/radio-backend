@@ -1,5 +1,19 @@
 <template>
   <div class="stu">
+    <!-- ══════════ 页内分段：账号名册 / 账号申请（不新开菜单，同属「学生账号」） ══════════ -->
+    <div class="toolbar">
+      <div class="segment">
+        <button type="button" :class="{ on: tab === 'roster' }" @click="tab = 'roster'">账号名册</button>
+        <button type="button" :class="{ on: tab === 'apply' }" @click="tab = 'apply'">
+          账号申请<em v-if="applyPending">{{ applyPending }}</em>
+        </button>
+      </div>
+      <span class="grow"></span>
+    </div>
+
+    <StudentApplyPanel v-if="tab === 'apply'" @counts="applyPending = $event" />
+
+    <template v-else>
     <!-- ══════════ 页头右上角动作组（Teleport 到 MainLayout 顶栏 #ph-actions） ══════════ -->
     <Teleport v-if="phReady" to="#ph-actions">
       <button ref="moreBtnRef" type="button" class="btn-ghost" @click="moreOpen = true">
@@ -287,6 +301,7 @@
 
     <!-- ══════════ 轻反馈（可撤销） ══════════ -->
     <ToastHost ref="toastRef" />
+    </template>
   </div>
 </template>
 
@@ -327,8 +342,17 @@ import ImportSheet from '@/components/student/ImportSheet.vue';
 import BatchesSheet from '@/components/student/BatchesSheet.vue';
 import PurgeSheet from '@/components/student/PurgeSheet.vue';
 import ToastHost from '@/components/student/ToastHost.vue';
+import StudentApplyPanel from '@/components/StudentApplyPanel.vue';
 
 const route = useRoute();
+
+/**
+ * 页内分段（2026-12-14）：账号名册 / 账号申请
+ * ⚠️ 不做独立菜单 —— 账号申请是「学生账号」下的一个功能面，不是新模块。
+ * 徽标 = 待审核条数，由子面板上报（它自己就在查列表，别重复发一次请求）。
+ */
+const tab = ref('roster');
+const applyPending = ref(0);
 const router = useRouter();
 const auth = useAuthStore();
 
@@ -864,6 +888,18 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .stu { display: flex; flex-direction: column; gap: 14px; padding-bottom: 8px; }
+
+/* 页内分段（照 Recruitment 的分段控件口径，别自造第二个分段样式） */
+.toolbar { display: flex; align-items: center; gap: 12px; }
+.toolbar .grow { flex: 1; }
+.segment { display: inline-flex; gap: 4px; padding: 4px; background: var(--parchment); border-radius: var(--r-pill); }
+.segment button { height: 30px; padding: 0 16px; border: 0; border-radius: var(--r-pill); background: transparent;
+  color: var(--muted); font: inherit; font-size: var(--fs-md); letter-spacing: var(--ls-wide-sm); cursor: pointer;
+  transition: background .18s var(--ease), color .18s var(--ease); }
+.segment button:hover { color: var(--ink); }
+.segment button.on { background: var(--canvas); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, .06); }
+.segment button em { font-style: normal; margin-left: 6px; padding: 0 6px; border-radius: 999px;
+  background: var(--accent); color: #fff; font-size: var(--fs-2xs); font-weight: 600; }
 .mono { font-family: var(--mono); }
 .el { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rowc { display: inline-flex; align-items: center; }

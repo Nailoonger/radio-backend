@@ -212,6 +212,14 @@
         </view>
         <view class="chev-r"></view>
       </view>
+      <!-- 账号申请（2026-12-14）：入口就在「加入我们」下面，不另开位置 -->
+      <view class="card-row" hover-class="row-hover" bindtap="goAccountApply">
+        <view class="grow stack">
+          <text class="t-strong t-link">账号申请</text>
+          <text class="t-cap">还没有账号？实名申请，凭四位验证码查进度</text>
+        </view>
+        <view class="chev-r"></view>
+      </view>
     </view>
 
   </view>
