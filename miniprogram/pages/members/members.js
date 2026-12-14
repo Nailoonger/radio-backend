@@ -5,7 +5,8 @@ const skeleton = require('../../utils/skeleton.js');
 
 Page({
   data: {
-    tabMotion: '',
+    // 冷启动首帧就从这个类开始播（0 → 1）——写成 '' 会先全亮一帧再掉到 0，那一下就是闪
+    tabMotion: 'tab-in-a',
     statusBarHeight: 20,
     loading: true,
     // 加载骨架三件套（utils/skeleton.js）：sk 显不显示 / skOut 淡出中 / enter 挂进场

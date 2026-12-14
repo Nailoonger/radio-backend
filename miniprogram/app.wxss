@@ -390,16 +390,29 @@ button.btn-block,
 }
 
 /* 切 tab 的内容入场（utils/tabMotion.js 驱动，自定义 tabBar 侧见「动画契约 v11」）
-   ⚠️⚠️ 这里只准动 opacity，禁止再加 transform。
+   2026-11-19 第二版：旧版从 opacity .78 起 —— 可页面第一帧是全亮的，于是每切一次都是
+   「100% → 掉到 78% → 爬回 100%」，那一沉就是用户说的「闪」。新版把起点改成 0：
+   页面隐藏时先置 .tab-away（用户看不见），回来再从 0 淡入，全程单调，没有"先满后暗"的帧。
+   ⚠️⚠️ 位移只能用 top / left，禁止 transform。
    给 .body 加 transform 会让它成为 position:fixed 后代的包含块 —— 底栏、弹层、
    骨架层（.sklayer 就是 fixed）会跟着一起位移，整页抽搐，2026-11-19 修过一次。
+   ⚠️ .tab-in-a / .tab-in-b 是两套同名关键帧，只为让 class 变了动画能重跑
+   （class 不变时 CSS 不会重播）。别删掉其中一个。
    ⚠️ 也不要再拆成「prepare + 动画类」两段 setData：两段常落在同一批原生渲染里，
-   第一段画不出来就剩一次闪，画出来就是先暗一帧再亮回来。 */
-.tab-content-right,
-.tab-content-left { animation: tabContentIn 200ms cubic-bezier(.22,.61,.36,1) both; }
-@keyframes tabContentIn {
-  from { opacity: .78; }
-  to   { opacity: 1; }
+   第一段画不出来就剩一次闪。 */
+.tab-away { opacity: 0; }
+.tab-in-a,
+.tab-in-b {
+  /* 入场要动 top，top 只对定位元素生效。
+     ⚠️ 只在入场类上写 relative —— 不要写进全局 .body：
+        那会让登录页、详情页等所有页面的绝对定位后代都改基准（没人需要这个副作用）。
+     ⚠️ 也绝不能写 absolute/fixed。 */
+  position: relative;
+  animation: tabIn 240ms cubic-bezier(.22,.61,.36,1) both;
+}
+@keyframes tabIn {
+  from { opacity: 0; top: 10rpx; }
+  to   { opacity: 1; top: 0; }
 }
 
 /* ============================================================

@@ -77,6 +77,9 @@
   border-radius: 999rpx;
   background: #1D1D1F;
   opacity: 0;
+  /* 万一还是慢了一帧（实例挂载晚于首帧渲染），也是淡进来而不是凭空跳出来。
+     ⚠️ 只过渡 opacity；left / width 交给 .ind-* 的关键帧，别在这里加 transition。 */
+  transition: opacity 140ms ease-out;
 }
 
 /* ── 静态落位（无动画）：页面 onShow 拿不到来源格时用 ────────────── */

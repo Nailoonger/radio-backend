@@ -22,7 +22,8 @@ const ACK_HINT = '确认后不会重复弹出；内容更新后会再提醒一�
 
 Page({
   data: {
-    tabMotion: '',
+    // 冷启动首帧就从这个类开始播（0 → 1）——写成 '' 会先全亮一帧再掉到 0，那一下就是闪
+    tabMotion: 'tab-in-a',
     statusBarHeight: 20,
     navBarHeight: 44,
     type: 1,                // 1=点歌 2=文稿

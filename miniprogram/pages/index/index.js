@@ -11,7 +11,8 @@ const LAUNCH_MAX_MS = 4000;
 
 Page({
   data: {
-    tabMotion: '',
+    // 冷启动首帧就从这个类开始播（0 → 1）——写成 '' 会先全亮一帧再掉到 0，那一下就是闪
+    tabMotion: 'tab-in-a',
     statusBarHeight: 20,
     currentProgram: null,  // 正在直播（不直接渲染，只用来算欢迎卡副行）
     weekly: [],            // 本周节目单

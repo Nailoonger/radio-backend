@@ -55,6 +55,20 @@ Component({
     ],
   },
 
+  attached() {
+    // ── 第二处"闪"的补丁（2026-11-19 晚）──────────────────────────
+    // 每个 tab 页各持有一个 tabBar 实例，实例默认是 selected:0 / indicatorClass:''，
+    // 而 .indicator 默认 opacity:0 ⇒ 新页面第一帧**黑胶囊整个不存在**，
+    // 要等 onShow 的 setSelected 才凭空出现；目标格不是第一格时，图标文字还会先按
+    // "首页选中"画一帧再跳。挂载时就从 globalData 播种，首帧即落在正确格位。
+    const global = getApp().globalData;
+    const i = Number.isInteger(global.tabIndex) ? global.tabIndex : 0;
+    const cls = `ind-rest-${i}`;
+    if (this.data.selected !== i || this.data.indicatorClass !== cls) {
+      this.setData({ selected: i, indicatorClass: cls });
+    }
+  },
+
   pageLifetimes: {
     hide() {
       // 页面已经不可见了，这时把实例拨回"本页自己的格位"，用户看不到这一下。
