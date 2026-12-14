@@ -70,8 +70,6 @@
   <!-- ═══════════ ② 表单 ═══════════ -->
   <block wx:elif="{{scr === 'form'}}">
     <scroll-view class="body fbody" scroll-y>
-      <view class="fhead">{{open ? '信息照学籍填，提交后不能自己改。' : closedText}}</view>
-
       <view class="fitem" wx:for="{{fields}}" wx:key="k" wx:for-index="fi">
         <view class="flabel">
           <text>{{item.label}}</text>
@@ -119,7 +117,6 @@
       <button class="btn btn-primary btn-block" bindtap="onSubmit" disabled="{{submitting || !open}}">
         {{submitting ? '提交中……' : '提交申请'}}
       </button>
-      <view class="fnote">提交后会给一个四位验证码，凭它查进度。同一个人重复提交只保留最新一条，验证码不变。</view>
     </scroll-view>
   </block>
 

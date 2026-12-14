@@ -62,8 +62,9 @@
 .qlink { text-align: center; font-size: 25rpx; color: var(--accent); padding: 18rpx 0 4rpx; }
 
 /* ───── 表单 ───── */
-.fbody { padding: 0 40rpx 60rpx; gap: 0; }
-.fhead { font-size: 25rpx; color: var(--muted); line-height: 1.6; padding: 4rpx 0 26rpx; }
+/* ⚠️ 顶部那行「信息照学籍填…」和底部那行「提交后会给一个四位验证码…」已删（2026-12-14 陛下要求）。
+   删掉之后页面顶部没有东西托着，所以把呼吸位补在容器上，别让第一个问题贴着导航栏。 */
+.fbody { padding: 30rpx 40rpx 60rpx; gap: 0; }
 .fitem { display: flex; flex-direction: column; gap: 12rpx; margin-bottom: 30rpx; }
 .flabel { display: flex; align-items: center; gap: 8rpx; font-size: 26rpx; color: var(--ink-2); }
 .req { color: var(--red-fg); font-size: 26rpx; }
@@ -106,7 +107,6 @@
 
 .fhint { font-size: 23rpx; color: var(--muted); padding-left: 6rpx; }
 .ferr { font-size: 25rpx; color: var(--red-fg); padding: 6rpx 0 14rpx; }
-.fnote { margin-top: 22rpx; font-size: 23rpx; color: var(--muted); line-height: 1.6; }
 
 /* ───── 提交成功 ───── */
 .okhead { display: flex; flex-direction: column; align-items: center; gap: 12rpx; padding: 40rpx 0 26rpx; }
