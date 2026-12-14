@@ -220,6 +220,20 @@ const GOOD = { name: '李述祥', grade: '2026', cls: '3 班', seat: '27', sid: 
   }
   eq('同一来源第 9 次查询 → 40301', last.code, 40301);
 
+  /* ═══════════ ⑨ 默认配置要落库（时间不能跟着"现在"跑） ═══════════ */
+  section('⑨ 默认配置落库');
+  // ⚠️ 不能每次现算 defaultConfig：后台每刷一次页面起止时间就往后跳一次，
+  //    version 永远 1、超管永远"没改过"。首次读时要落一份稳定的行。
+  H.reset({ admin: seed().admin });
+  ok('一开始库里没有配置行', !(H.dump().account_apply_config || []).length);
+  const c1 = await current();
+  ok('首次读取即落库', (H.dump().account_apply_config || []).length === 1);
+  const c2 = await current();
+  eq('两次读到的开始时间一致', c2.data.opensAt, c1.data.opensAt);
+  eq('两次读到的结束时间一致', c2.data.closesAt, c1.data.closesAt);
+  eq('默认是关着的', c1.data.enabled, false);
+  eq('默认期号 = 开始日的北京日期', c1.data.termKey, new Date(new Date(c1.data.opensAt).getTime() + 8 * 3600000).toISOString().slice(0, 10));
+
   console.log(`\n账号申请：${checks} 项断言通过`);
 })().catch((e) => {
   console.error('\n失败：', e && e.message);

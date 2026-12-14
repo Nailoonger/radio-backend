@@ -136,9 +136,27 @@ function ready() {
 
 async function rawConfig() { await ready(); return findById(CFG, CFG_ID); }
 
+/**
+ * 取配置行；**没有就落一份默认的**。
+ *
+ * ⚠️ 不能像原来那样 `(await rawConfig()) || defaultConfig()` —— defaultConfig 按 now 现算，
+ *    于是后台每刷新一次页面，起止时间就往后跳一次（两个时间都跟着现在走），
+ *    version 永远是 1，超管也永远"没改过"。落库之后时间才是一个稳定的事实。
+ *    并发下两个请求同时建：撞 _id 就重读，take it easy。
+ */
+async function configRow() {
+  const row = await rawConfig();
+  if (row) return row;
+  const seed = defaultConfig();
+  try {
+    await insertWithId(CFG, CFG_ID, seed);
+  } catch (e) { /* 另一个请求刚建好，下面重读即可 */ }
+  return (await rawConfig()) || seed;
+}
+
 /** 管理端读配置 */
 async function config() {
-  const row = (await rawConfig()) || defaultConfig();
+  const row = await configRow();
   return {
     enabled: !!row.enabled,
     opensAt: iso(row.opensAt), closesAt: iso(row.closesAt),
@@ -150,7 +168,7 @@ async function config() {
 
 /** 学生端读配置：只给能填的那份（不收集的问题不下发，末审状态不外泄） */
 async function publicConfig(ctx) {
-  const row = (await rawConfig()) || defaultConfig();
+  const row = await configRow();
   const state = windowState(row);
   return {
     enabled: !!row.enabled,
@@ -177,7 +195,7 @@ async function saveConfig(body) {
   if (typeof raw.enabled !== 'boolean') fail(Codes.PARAM_ERROR, '开关设置无效');
   const fields = F.fields(raw.fields);
   if (fields.filter((f) => f.mode !== 'off').length === 0) fail(Codes.PARAM_ERROR, '至少要保留一个问题');
-  const current = (await rawConfig()) || defaultConfig();
+  const current = await configRow();
   if (raw.version !== undefined && Number(raw.version) !== Number(current.version)) {
     fail(Codes.CONFLICT, '配置已被别人改过，请刷新后重试');
   }
@@ -242,7 +260,7 @@ function randCode() { return String(1000 + (crypto.randomBytes(2).readUInt16BE(0
 async function submit(ctx, body) {
   await ready();
   await hit(minuteBucket('submit', sourceOf(ctx)), 5, '提交过于频繁，请稍后再试');
-  const cfg = (await rawConfig()) || defaultConfig();
+  const cfg = await configRow();
   if (windowState(cfg) === 'off') fail(Codes.MODULE_DISABLED, '本期暂未开放账号申请');
   if (windowState(cfg) !== 'open') {
     fail(Codes.CONFLICT, windowState(cfg) === 'upcoming' ? '申请期还没开始' : '本期申请已结束');
@@ -310,7 +328,7 @@ async function query(ctx, body) {
     await hit(`acc:scan:${Math.floor(nowMs() / 60000)}`, 80, '查询过于频繁，请稍后再试');
     fail(Codes.NOT_FOUND, '没有这个验证码');
   }
-  const cfg = (await rawConfig()) || defaultConfig();
+  const cfg = await configRow();
   return publicDTO(row, cfg);
 }
 
@@ -318,7 +336,7 @@ async function query(ctx, body) {
 
 async function list(query_) {
   const q = query_ || {};
-  const cfg = (await rawConfig()) || defaultConfig();
+  const cfg = await configRow();
   const termKey = q.termKey ? String(q.termKey) : termKeyOf(cfg);
   const rows = await findMany(APPLY, { termKey }, { orderBy: [['createdAt', 'desc']], limit: 100 });
   const all = rows || [];
@@ -348,7 +366,7 @@ async function review(ctx, body) {
   if (raw.ids.length > 100) fail(Codes.PARAM_ERROR, '一次最多处理 100 条');
   if (!['pass', 'reject'].includes(raw.action)) fail(Codes.PARAM_ERROR, '不支持的审核动作');
 
-  const cfg = (await rawConfig()) || defaultConfig();
+  const cfg = await configRow();
   const reviewedAt = nowMs();
   const operator = (ctx && (ctx.admin && (ctx.admin.name || ctx.admin.username))) || '';
   const result = { pass: 0, reject: 0, skipped: [] };
