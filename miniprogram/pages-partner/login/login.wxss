@@ -21,3 +21,13 @@
    学生端卡底是左右两行、靠 space-between 撑开；只剩一个子元素时它会贴在左边，
    所以这里只把对齐方式推到右侧 —— 字号 / 颜色 / 间距仍全部来自学生端那份。 */
 .card-foot.foot-end { justify-content: flex-end; }
+
+/* 首登改密步的说明文字（2026-12-11）。只用学生端那份的色板 token，
+   不引入新颜色；缩进与字段标签对齐，读起来是「卡片里的第三行文字」。 */
+.pwd-hint {
+  margin: 8rpx 4rpx 32rpx;
+  font-size: 24rpx;
+  line-height: 1.6;
+  color: var(--t3, #86868B);
+  letter-spacing: .5rpx;
+}

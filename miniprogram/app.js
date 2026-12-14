@@ -276,14 +276,23 @@ App({
     const { adminRequest } = require('./utils/request.js');
     return adminRequest('/admin/login', 'POST', { username, password })
       .then((data) => {
-        this.globalData.adminToken = data.token;
-        this.globalData.adminInfo = data.admin;
-        wx.setStorageSync('admin_token', data.token);
-        wx.setStorageSync('adminInfo', data.admin);
-        // 换了账号 ⇒ 上一个账号的权限位必须作废（模块级缓存，不清会串号）
-        require('./utils/perm.js').clear();
+        this.setAdminSession(data.token, data.admin);
         return data;
       });
+  },
+
+  /**
+   * 落管理端登录态（2026-12-11）
+   * 首登强制改密时，改密接口会吐一个新 token，用它顶掉登录时那个还带 pwdDefault 的旧 token。
+   * admin 信息沿用登录时那份（改密接口只返回 token）。
+   */
+  setAdminSession(token, adminInfo) {
+    this.globalData.adminToken = token;
+    this.globalData.adminInfo = adminInfo || this.globalData.adminInfo;
+    wx.setStorageSync('admin_token', token);
+    if (adminInfo) wx.setStorageSync('adminInfo', adminInfo);
+    // 换了账号 ⇒ 上一个账号的权限位必须作废（模块级缓存，不清会串号）
+    require('./utils/perm.js').clear();
   },
 
   /**

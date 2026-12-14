@@ -21,6 +21,15 @@ Page({
     showPwd: false,
     loading: false,
     loginError: '',
+    /**
+     * 首登强制改密（2026-12-11）
+     * stage = 'login'  → 正常登录
+     * stage = 'change' → 用的是初始密码（isDefaultPwd），必须先改密才能进工作台。
+     *   服务端也会拦（token 带 pwdDefault），前端这一步只是把人引到正确的路上。
+     */
+    stage: 'login',
+    newPwd: '',
+    newPwd2: '',
   },
 
   onLoad() {
@@ -40,6 +49,14 @@ Page({
 
   inputPassword(e) {
     this.setData({ password: e.detail.value, loginError: '' });
+  },
+
+  inputNewPwd(e) {
+    this.setData({ newPwd: e.detail.value, loginError: '' });
+  },
+
+  inputNewPwd2(e) {
+    this.setData({ newPwd2: e.detail.value, loginError: '' });
   },
 
   togglePwd() {
@@ -82,7 +99,23 @@ Page({
 
     const app = getApp();
     app.adminLogin(username, password)
-      .then(() => {
+      .then((data) => {
+        /**
+         * 首登：还在用初始密码（`user` + 学号，公开可猜）→ 不放进工作台，先改密。
+         * 旧密码就是刚输入的这一个，改密时当 oldPassword 用。
+         */
+        if (data && data.isDefaultPwd) {
+          this._initialPwd = password;
+          this.setData({
+            stage: 'change',
+            loading: false,
+            loginError: '',
+            password: '',
+            newPwd: '',
+            newPwd2: '',
+          });
+          return;
+        }
         // 伙伴端是独立链路，登录后直接落工作台（不回学生端 tab）
         wx.reLaunch({ url: '/pages-partner/desk/desk' });
       })
@@ -92,5 +125,39 @@ Page({
         const msg = (err && err.message) || '登录失败，请稍后再试。';
         this.setData({ loginError: msg, loading: false });
       });
+  },
+
+  /** 首登改密：改完拿新 token（旧 token 带 pwdDefault，不换掉下一次请求就会被拦） */
+  doChangePwd() {
+    if (this.data.loading) return;
+    const a = String(this.data.newPwd || '');
+    const b = String(this.data.newPwd2 || '');
+    if (a.length < 6) return this.setData({ loginError: '新密码至少 6 位。' });
+    if (a !== b) return this.setData({ loginError: '两次输入的新密码不一致。' });
+    if (a === String(this._initialPwd || '')) {
+      return this.setData({ loginError: '新密码不能和初始密码一样。' });
+    }
+
+    this.setData({ loading: true, loginError: '' });
+    const { adminRequest } = require('../../utils/request.js');
+    adminRequest('/admin/change-password', 'PUT', {
+      oldPassword: String(this._initialPwd || ''),
+      newPassword: a,
+    })
+      .then((data) => {
+        const app = getApp();
+        app.setAdminSession(data && data.token, app.globalData.adminInfo);
+        wx.reLaunch({ url: '/pages-partner/desk/desk' });
+      })
+      .catch((err) => {
+        this.setData({ loading: false, loginError: (err && err.message) || '改密失败，请重试。' });
+      });
+  },
+
+  /** 改密步里反悔：清掉刚拿到的登录态，回到第一步 */
+  backToLoginStep() {
+    getApp().adminLogout();
+    this._initialPwd = '';
+    this.setData({ stage: 'login', loading: false, loginError: '', newPwd: '', newPwd2: '' });
   },
 });

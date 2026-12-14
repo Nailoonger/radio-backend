@@ -36,7 +36,7 @@
       <text class="tagline">和伙伴一起，把每一场准备好</text>
     </view>
 
-    <view class="glass">
+    <view class="glass" wx:if="{{stage === 'login'}}">
       <view class="card-title">伙伴登录</view>
 
       <view class="field">
@@ -69,6 +69,44 @@
       <view class="card-divider"></view>
       <view class="card-foot foot-end">
         <text class="foot-txt" hover-class="pressed" bindtap="showLoginHelp">忘记密码？</text>
+      </view>
+    </view>
+
+    <!-- 首登强制改密：用的是初始密码（user + 学号，公开可猜），不放进工作台 -->
+    <view class="glass" wx:else>
+      <view class="card-title">先设个新密码</view>
+      <view class="pwd-hint">这是第一次登录，初始密码是学号推算出来的，别人也猜得到。改掉之后再进伙伴端。</view>
+
+      <view class="field">
+        <view class="field-label">新密码</view>
+        <view class="input {{loginError ? 'err' : ''}}">
+          <input class="ipt" password="{{!showPwd}}" placeholder="至少 6 位"
+                 placeholder-class="ph" value="{{newPwd}}"
+                 bindinput="inputNewPwd" confirm-type="next" />
+          <text class="eye" hover-class="pressed" bindtap="togglePwd">{{showPwd ? '隐藏' : '显示'}}</text>
+        </view>
+      </view>
+
+      <view class="field">
+        <view class="field-label">再输一次</view>
+        <view class="input {{loginError ? 'err' : ''}}">
+          <input class="ipt" password="{{!showPwd}}" placeholder="再输一次新密码"
+                 placeholder-class="ph" value="{{newPwd2}}"
+                 bindinput="inputNewPwd2" confirm-type="done"
+                 bindconfirm="doChangePwd" />
+        </view>
+      </view>
+
+      <view class="error-bar" wx:if="{{loginError}}">{{loginError}}</view>
+
+      <button class="submit" hover-class="pressed"
+              bindtap="doChangePwd" disabled="{{loading}}">
+        {{loading ? '提交中……' : '改密并进入'}}
+      </button>
+
+      <view class="card-divider"></view>
+      <view class="card-foot foot-end">
+        <text class="foot-txt" hover-class="pressed" bindtap="backToLoginStep">换个账号</text>
       </view>
     </view>
 
