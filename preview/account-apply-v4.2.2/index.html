@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>账号申请 · 表单溢出与勾选框修复 · v4.2.2</title>
+<style>
+  :root{
+    --ink:#1D1D1F; --ink-2:#333333; --muted:#7A7A7A; --soft:#C7C7CC;
+    --hairline:#E0E0E0; --parchment:#F5F5F7; --canvas:#FFFFFF;
+    --accent:#0066CC; --accent-tint:#EAF3FD; --red-fg:#B42318;
+    --green-fg:#1E7A46;
+  }
+  *{ box-sizing:border-box; }
+  body{
+    margin:0; padding:36px 28px 60px; background:#F2F2F4; color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  h1{ font-size:19px; margin:0 0 6px; letter-spacing:-.2px; }
+  .sub{ font-size:13px; color:var(--muted); margin:0 0 26px; line-height:1.7; }
+  .ver{ display:inline-block; font-size:11px; font-weight:600; color:var(--accent);
+        background:var(--accent-tint); border-radius:999px; padding:2px 9px; margin-left:8px; vertical-align:2px; }
+
+  .row{ display:flex; gap:40px; flex-wrap:nowrap; align-items:flex-start; }
+  .col{ display:flex; flex-direction:column; gap:10px; }
+  .cap{ font-size:12.5px; line-height:1.6; width:393px; }
+  .cap b{ display:block; font-size:13.5px; margin-bottom:2px; }
+  .cap .no{ color:var(--red-fg); }
+  .cap .yes{ color:var(--green-fg); }
+
+  /* ── 手机：393pt，1rpx = 0.524px ── */
+  .phone{
+    position:relative; width:393px; height:720px; overflow:hidden;
+    background:var(--canvas); border-radius:34px;
+    box-shadow:0 18px 50px -20px rgba(0,0,0,.28), 0 0 0 1px rgba(0,0,0,.06);
+  }
+  /* 右侧安全线：内容越过它就是被切 */
+  .safe{ position:absolute; inset:0 auto 0 0; width:393px; pointer-events:none; z-index:9; }
+  .safe::after{
+    content:""; position:absolute; right:0; top:0; bottom:0; width:1px;
+    background:repeating-linear-gradient(to bottom,#FF3B30 0 6px,transparent 6px 12px);
+  }
+  .safe span{
+    position:absolute; right:3px; top:44px; font-size:9px; color:#FF3B30;
+    writing-mode:vertical-rl; letter-spacing:.5px;
+  }
+
+  .nav{
+    height:88px; display:flex; align-items:flex-end; justify-content:center;
+    padding-bottom:11px; font-size:17px; font-weight:600;
+  }
+  .nav .back{
+    position:absolute; left:16px; bottom:14px; width:30px; height:30px; border-radius:50%;
+    background:var(--parchment); display:flex; align-items:center; justify-content:center;
+  }
+  .nav .back::after{
+    content:""; width:8px; height:8px; border-left:2px solid var(--ink-2);
+    border-bottom:2px solid var(--ink-2); transform:rotate(45deg); margin-left:2px;
+  }
+
+  /* ⚠️ 关键：两种 body —— 坏的（content-box）和修好的（border-box） */
+  .body{ min-height:0; padding:0 21px; display:flex; flex-direction:column; gap:18px; }
+  .body.bad{ box-sizing:content-box; }
+  .body.good{ box-sizing:border-box; }
+
+  .fhead{ font-size:13px; color:var(--muted); line-height:1.6; padding:2px 0 13px; }
+  .fitem{ display:flex; flex-direction:column; gap:6px; margin-bottom:16px; }
+  .flabel{ display:flex; align-items:center; gap:4px; font-size:13.6px; color:var(--ink-2); }
+  .req{ color:var(--red-fg); }
+  .otag{ font-size:11px; color:var(--muted); background:var(--parchment); padding:1px 5px; border-radius:3px; }
+
+  .input{
+    width:100%; height:48px; box-sizing:border-box;
+    border:1px solid var(--hairline); border-radius:12px;
+    padding:0 13.6px; font-size:15.7px; line-height:48px; color:var(--ink);
+    background:var(--canvas);
+  }
+  .input.ph{ color:var(--soft); }
+
+  .btn{
+    width:100%; height:56px; border-radius:999px; background:var(--accent); color:#fff;
+    font-size:16.8px; font-weight:600; display:flex; align-items:center; justify-content:center;
+    margin-top:6px;
+  }
+  .fnote{ margin-top:11px; font-size:12px; color:var(--muted); line-height:1.6; }
+
+  /* ── 同意条 ── */
+  .agree{
+    display:flex; align-items:flex-start; gap:8.4px;
+    padding:12.6px 13.6px; border-radius:12px; background:var(--parchment);
+  }
+  .agree.on{ background:var(--accent-tint); }
+  .abox{
+    width:17.8px; height:17.8px; flex:none; margin-top:1px;
+    border:1.6px solid var(--soft); border-radius:4px; background:var(--canvas);
+    display:flex; align-items:center; justify-content:center;
+  }
+  .abox.on{ border-color:var(--accent); background:var(--accent); }
+  .tick{
+    width:8.4px; height:4.2px; box-sizing:border-box;
+    border-left:2.1px solid #fff; border-bottom:2.1px solid #fff;
+    transform:rotate(-45deg) translate(.5px,-1px);
+  }
+  .tick-s{ width:6.8px; height:3.7px; border-left-width:1.6px; border-bottom-width:1.6px; }
+  .atxt{ flex:1; font-size:13.1px; color:var(--ink-2); line-height:1.55; }
+
+  /* 放大特写 */
+  .zoom{ display:flex; gap:0; align-items:flex-end; margin-top:8px; }
+  .zoom .zbox:last-child{ margin-right:0; }
+  .zbox{
+    transform:scale(5); transform-origin:left bottom; margin-right:86px;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .zcap{ font-size:11.5px; color:var(--muted); text-align:center; margin-top:52px; }
+
+  .mk{ width:15.7px; height:15.7px; border:1.6px solid var(--soft); border-radius:4px; background:var(--canvas);
+       display:flex; align-items:center; justify-content:center; }
+  .mk.on{ border-color:var(--accent); background:var(--accent); }
+  .mk.rd{ border-radius:50%; }
+  .mk.rd.on{ box-shadow:inset 0 0 0 3.1px var(--canvas); }
+
+  .todo{ margin-top:34px; font-size:13px; line-height:1.9; color:var(--ink-2); }
+  .todo code{ font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12px;
+              background:var(--parchment); padding:1px 5px; border-radius:4px; }
+  .num{ display:block; margin:5px 0 3px; font-size:12px; font-weight:600;
+        font-family:ui-monospace,Menlo,Consolas,monospace; color:var(--ink);
+        background:#FFF6D6; border-left:3px solid #E0B400; padding:4px 8px; border-radius:0 4px 4px 0; }
+</style>
+</head>
+<body>
+
+<h1>账号申请 · 表单右侧被切 + 勾选框没有勾<span class="ver">v4.2.2</span></h1>
+<p class="sub">
+  两个问题都在源码里改完了，这一版是复刻同一套 wxss 值的对照片。<b>左为修复前，右为修复后</b>；
+  虚线是屏幕右边缘，内容越过它就是被切掉。
+</p>
+
+<div class="row">
+  <!-- 左：修复前 -->
+  <div class="col">
+    <div class="phone">
+      <div class="safe"><span>屏幕右边缘</span></div>
+      <div class="nav"><div class="back"></div>填写申请信息</div>
+      <div class="body bad">
+        <div class="fhead">信息照学籍填，提交后不能自己改。</div>
+        <div class="fitem">
+          <div class="flabel">姓名<span class="req">*</span></div>
+          <div class="input ph">请填写</div>
+        </div>
+        <div class="fitem">
+          <div class="flabel">入学年份<span class="req">*</span></div>
+          <div class="input ph">请选择</div>
+        </div>
+        <div class="fitem">
+          <div class="flabel">班级<span class="req">*</span></div>
+          <div class="input ph">请选择</div>
+        </div>
+        <div class="fitem">
+          <div class="flabel">班内序号<span class="req">*</span></div>
+          <div class="input ph">只能填 1 ~ 60</div>
+        </div>
+        <div class="btn">提交申请</div>
+        <div class="fnote">提交后会给一个四位验证码，凭它查进度。同一个人重复提交只保留最新一条，验证码不变。</div>
+      </div>
+    </div>
+    <div class="cap"><b class="no">修复前：右边整整少一块</b>
+      <code>.body</code> 只写了 <code>padding: 0 40rpx</code> 没写 <code>box-sizing</code>，
+      里面的输入框全是 <code>width:100%</code> ⇒ 内容宽 = 屏宽，又从 40rpx 处起算，右侧溢出 40rpx。
+    </div>
+  </div>
+
+  <!-- 右：修复后 -->
+  <div class="col">
+    <div class="phone">
+      <div class="safe"><span>屏幕右边缘</span></div>
+      <div class="nav"><div class="back"></div>填写申请信息</div>
+      <div class="body good">
+        <div class="fhead">信息照学籍填，提交后不能自己改。</div>
+        <div class="fitem">
+          <div class="flabel">姓名<span class="req">*</span></div>
+          <div class="input ph">请填写</div>
+        </div>
+        <div class="fitem">
+          <div class="flabel">入学年份<span class="req">*</span></div>
+          <div class="input ph">请选择</div>
+        </div>
+        <div class="fitem">
+          <div class="flabel">班级<span class="req">*</span></div>
+          <div class="input ph">请选择</div>
+        </div>
+        <div class="fitem">
+          <div class="flabel">班内序号<span class="req">*</span></div>
+          <div class="input ph">只能填 1 ~ 60</div>
+        </div>
+        <div class="btn">提交申请</div>
+        <div class="fnote">提交后会给一个四位验证码，凭它查进度。同一个人重复提交只保留最新一条，验证码不变。</div>
+      </div>
+    </div>
+    <div class="cap"><b class="yes">修复后：左右各留 21px，圆角都看得见</b>
+      本页加 <code>.page .body{ box-sizing:border-box }</code> —— 只压这一页，
+      不动其它页面既有的布局口径。
+    </div>
+  </div>
+</div>
+
+<!-- 勾选框 -->
+<h1 style="margin-top:52px;font-size:16px;">同意条上的勾</h1>
+<p class="sub">原来 <code style="font-family:ui-monospace;font-size:12px;background:var(--parchment);padding:1px 5px;border-radius:4px;">.abox.on</code> 只把底色刷成蓝的，压根没画勾，看着就是个蓝色方块。</p>
+
+<div class="row" style="gap:28px;">
+  <div class="col" style="width:393px;">
+    <div class="agree">
+      <div class="abox"></div>
+      <div class="atxt">我已完整阅读并同意上述须知，承诺所填信息真实，为本人申请</div>
+    </div>
+    <div class="agree on">
+      <div class="abox on"><div class="tick"></div></div>
+      <div class="atxt">我已完整阅读并同意上述须知，承诺所填信息真实，为本人申请</div>
+    </div>
+    <div class="cap" style="margin-top:4px;"><b class="yes">上：未勾　下：已勾（蓝底 + 白勾）</b>
+      勾是 <code>.abox</code> 里的真元素（<code>border-left/bottom</code> 转 -45°），
+      不用伪元素 —— 真机上 <code>view::after</code> 不可靠。
+    </div>
+  </div>
+
+  <div class="col">
+    <div class="zoom">
+      <div class="zbox"><div class="abox"></div></div>
+      <div class="zbox"><div class="abox on"><div class="tick"></div></div></div>
+      <div class="zbox"><div class="mk rd"></div></div>
+      <div class="zbox"><div class="mk rd on"></div></div>
+    </div>
+    <div class="zcap">空框　勾上　　　单选　　单选中</div>
+  </div>
+</div>
+
+<div class="row" style="margin-top:26px;">
+  <div class="col" style="width:393px;">
+    <div class="agree on" style="align-items:center;gap:10px;">
+      <div class="mk on"><div class="tick tick-s"></div></div>
+      <div class="atxt" style="font-size:13px;">多选项（如「是否住宿」）选中：同样补上了白勾</div>
+    </div>
+  </div>
+</div>
+
+<div class="todo">
+  <b>改了哪些文件</b><br />
+  · <code>pages/account-apply/index.wxss</code> —— 加 <code>.page .body{box-sizing:border-box}</code>；
+  <code>.abox</code> / <code>.mark</code> 改 flex 居中；新增 <code>.tick</code> / <code>.tick-s</code><br />
+  · <code>pages/account-apply/index.wxml</code> —— 同意框塞 <code>&lt;view class="tick"&gt;</code>；
+  多选选中时塞 <code>&lt;view class="tick tick-s"&gt;</code><br />
+  <b>没动</b>：其它任何页面、后端、配色（勾用 <code>#fff</code>，蓝底白勾是唯一正确组合）
+</div>
+
+<script>
+/* 实测：把两侧手机里输入框/按钮的右边缘，跟手机右边缘比，数字直接写进说明 */
+document.querySelectorAll('.phone').forEach((ph) => {
+  const pr = ph.getBoundingClientRect();
+  const pick = (sel) => ph.querySelector(sel);
+  const gapOf = (el) => {
+    const r = el.getBoundingClientRect();
+    return Math.round(r.right - pr.right);
+  };
+  const parts = [
+    ['姓名输入框', gapOf(pick('.input'))],
+    ['提交按钮', gapOf(pick('.btn'))],
+  ];
+  const txt = parts.map(([name, g]) => `${name} ${g > 0 ? '超出 ' + g + 'px' : '余 ' + (-g) + 'px'}`).join('　·　');
+  const cap = ph.parentElement.querySelector('.cap');
+  const b = cap.querySelector('b');
+  const span = document.createElement('span');
+  span.className = 'num';
+  span.textContent = '实测：' + txt;
+  b.insertAdjacentElement('afterend', span);
+
+  // 场景数字也给一下：勾有没有真的画出来（宽高 > 0）
+  const tick = ph.parentElement.parentElement.querySelector('.abox.on .tick');
+  if (tick) {
+    const tr = tick.getBoundingClientRect();
+    console.log('勾尺寸', Math.round(tr.width) + 'x' + Math.round(tr.height));
+  }
+});
+</script>
+</body>
+</html>

@@ -55,7 +55,7 @@
       </scroll-view>
 
       <view class="agree {{agreed ? 'on' : ''}} {{noticeEnd ? '' : 'dis'}}" bindtap="toggleAgree" hover-class="pressed">
-        <view class="abox {{agreed ? 'on' : ''}}"></view>
+        <view class="abox {{agreed ? 'on' : ''}}"><view class="tick" wx:if="{{agreed}}"></view></view>
         <view class="atxt">我已完整阅读并同意上述须知，承诺所填信息真实，为本人申请</view>
       </view>
 
@@ -92,7 +92,9 @@
             wx:for="{{item.opts}}" wx:for-item="o" wx:for-index="oi" wx:key="label"
             data-i="{{fi}}" data-oi="{{oi}}" bindtap="onPick" hover-class="pressed"
           >
-            <view class="mark {{item.type === 'radio' ? 'rd' : 'sq'}}"></view>
+            <view class="mark {{item.type === 'radio' ? 'rd' : 'sq'}}">
+              <view wx:if="{{item.type === 'checkbox' && o.on}}" class="tick tick-s"></view>
+            </view>
             <text class="otxt">{{o.label}}</text>
           </view>
         </view>

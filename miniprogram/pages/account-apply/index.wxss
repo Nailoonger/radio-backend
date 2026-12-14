@@ -4,6 +4,14 @@
 
 .page { background: var(--canvas); }
 
+/**
+ * ⚠️⚠️ 全局 `.body` 只有 `padding: 0 40rpx`，**没有 box-sizing**，
+ * 而本页的输入框 / picker / 按钮全是 `width:100%` ⇒ 内容宽 = 屏宽、又从 40rpx 处起算，
+ * 右边整整溢出 40rpx 被切掉（2026-12-14 陛下截图：输入框、按钮、说明文字右边全缺一块）。
+ * 用 `.page .body` 提高特异性只压本页，不动其它页面既有的布局口径。
+ */
+.page .body { box-sizing: border-box; }
+
 .gap { gap: 24rpx; }
 .mono { font-family: ui-monospace, Menlo, Consolas, monospace; }
 
@@ -33,8 +41,22 @@
 .abox {
   width: 34rpx; height: 34rpx; flex: none; margin-top: 2rpx;
   border: 3rpx solid var(--soft); border-radius: 8rpx; background: var(--canvas);
+  /* 勾是里面的真元素，靠 flex 居中 —— 不用伪元素（真机上 view 的 ::after 不可靠） */
+  display: flex; align-items: center; justify-content: center;
 }
 .abox.on { border-color: var(--accent); background: var(--accent); }
+
+/**
+ * 对勾：两条边旋转 -45° 的 L 形。
+ * 2026-12-14 陛下问「打勾的钩子去哪里了」—— 原来 `.abox.on` 只把底色刷成蓝的，
+ * 根本没有勾，看着就像个蓝色方块。多选的 `.mark.sq` 同一个毛病，一起补上。
+ */
+.tick {
+  width: 16rpx; height: 8rpx; box-sizing: border-box;
+  border-left: 4rpx solid #fff; border-bottom: 4rpx solid #fff;
+  transform: rotate(-45deg) translate(1rpx, -2rpx);
+}
+.tick-s { width: 13rpx; height: 7rpx; border-left-width: 3rpx; border-bottom-width: 3rpx; }
 .atxt { flex: 1; font-size: 25rpx; color: var(--ink-2); line-height: 1.55; }
 
 .qlink { text-align: center; font-size: 25rpx; color: var(--accent); padding: 18rpx 0 4rpx; }
@@ -71,7 +93,10 @@
   background: var(--parchment); border: 2rpx solid transparent;
 }
 .opt.on { background: var(--accent-tint); border-color: var(--accent); }
-.mark { width: 30rpx; height: 30rpx; flex: none; border: 3rpx solid var(--soft); background: var(--canvas); }
+.mark {
+  width: 30rpx; height: 30rpx; flex: none; border: 3rpx solid var(--soft); background: var(--canvas);
+  display: flex; align-items: center; justify-content: center;
+}
 .mark.rd { border-radius: 50%; }
 .mark.sq { border-radius: 8rpx; }
 .opt.on .mark { border-color: var(--accent); }
